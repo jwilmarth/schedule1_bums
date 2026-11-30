@@ -1,0 +1,443 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppScheduleOne.Avatar;
+using Il2CppScheduleOne.AvatarFramework.Animation;
+using Il2CppScheduleOne.Core.Avatar;
+using Il2CppScheduleOne.Core.Avatar.Properties;
+using Il2CppScheduleOne.NPCs;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace Bums
+{
+    /// <summary>
+    /// Makes a bum's body: a copy of a townsperson's avatar (with the NPC's AI, networking and interaction scripts
+    /// removed before they ever run), dressed in a ragged outfit generated from a seed, plus a navigation agent.
+    /// </summary>
+    public static class BumAvatar
+    {
+        static GameObject _holder; // inactive parent: copies are made here so their scripts don't start
+
+        // Scripts kept on the copy: what's needed to show, dress and animate an avatar.
+        static readonly HashSet<string> Keep = new()
+        {
+            "Avatar", "AvatarAppearance", "AttachmentAnchorProviderComponent", "EyeController", "EyebrowController",
+            "Eye", "Eyebrow", "AvatarObject", "AvatarAttachment", "SkinnedAvatarAttachment", "HairAvatarObject",
+            "FaceAvatarObject", "AttachmentColorApplicator", "AvatarLODBoundsUpdater",
+            // Not "AvatarAnimation": it rewrote the animator's walk value to 0 every frame (it expects an NPC
+            // to drive it). The mod drives the animator itself.
+        };
+
+        public class Body
+        {
+            public GameObject Root;
+            public AvatarAppearance Appearance;
+            public AvatarAnimation Animation;
+            public Animator Animator;
+            public NavMeshAgent Agent;
+            public Il2CppScheduleOne.AvatarFramework.Avatar Avatar;
+            public float Direction;     // current walk-animation value (smoothed)
+            public AnimationCurve DirectionCurve; // speed (0..1 of run speed) -> walk-animation value
+            public bool Crouch;         // bending down to pick something up
+            public Animator[] AllAnimators = new Animator[0];
+            public float DiagnoseAt;    // time for the follow-up animation diagnosis
+        }
+
+        /// <summary>Pick a townsperson to base a new bum on (any NPC with an avatar).</summary>
+        // FindObjectsOfType costs ~50 ms in this game, so the townsperson list is cached for a few minutes.
+        static List<NPC> _npcCache;
+        static float _npcCacheAt = -999f;
+
+        public static void ClearCache() => _npcCache = null;
+        public static List<NPC> CachedNpcs => _npcCache;
+
+        public static NPC PickSource(System.Random rng, string preferredId = null)
+        {
+            if (_npcCache == null || Time.unscaledTime - _npcCacheAt > 300f)
+            {
+                _npcCache = UnityEngine.Object.FindObjectsOfType<NPC>(true)
+                    .Where(n => n != null && n.Avatar != null && n.Avatar.Appearance != null && Id(n) != null).ToList();
+                _npcCacheAt = Time.unscaledTime;
+            }
+            var npcs = _npcCache.Where(n => n != null && n.Avatar != null).ToList();
+            if (npcs.Count == 0) return null;
+            if (preferredId != null)
+            {
+                var match = npcs.FirstOrDefault(n => Id(n) == preferredId);
+                if (match != null) return match;
+            }
+            return npcs[rng.Next(npcs.Count)];
+        }
+
+        public static string Id(NPC n)
+        {
+            try { return n.HasNPCData ? n.ID : null; } catch { return null; }
+        }
+
+        public static Body Create(NPC source, int seed, Vector3 position)
+        {
+            if (_holder == null)
+            {
+                _holder = new GameObject("Bums_Holder");
+                _holder.SetActive(false);
+                UnityEngine.Object.DontDestroyOnLoad(_holder);
+            }
+
+            // The speed-to-animation curve lives on the game's AvatarAnimation, which is removed from the copy: take it
+            // from the original townsperson.
+            AnimationCurve dirCurve = null;
+            try { dirCurve = source.Avatar.GetComponentInChildren<AvatarAnimation>(true)?.DirectionAnimationValueCurve; } catch { }
+            var copy = UnityEngine.Object.Instantiate(source.Avatar.gameObject, _holder.transform);
+            copy.name = "Bum_" + seed;
+            foreach (var imp in copy.GetComponentsInChildren<Il2CppScheduleOne.Avatar.Impostors.AvatarImpostor>(true))
+                if (imp != null && imp.gameObject != copy) imp.gameObject.SetActive(false);
+            foreach (var mb in copy.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (mb == null || Keep.Contains(mb.GetIl2CppType().Name)) continue;
+                try { UnityEngine.Object.DestroyImmediate(mb); } catch { }
+            }
+            foreach (var c in copy.GetComponentsInChildren<Collider>(true)) if (c != null) c.enabled = false;
+            foreach (var rb in copy.GetComponentsInChildren<Rigidbody>(true)) if (rb != null) { rb.isKinematic = true; rb.detectCollisions = false; }
+            foreach (var a in copy.GetComponentsInChildren<AudioSource>(true)) if (a != null) a.enabled = false;
+            foreach (var ps in copy.GetComponentsInChildren<ParticleSystemRenderer>(true)) if (ps != null) ps.enabled = false;
+            foreach (var cv in copy.GetComponentsInChildren<Canvas>(true)) if (cv != null) cv.gameObject.SetActive(false);
+            foreach (var mr in copy.GetComponentsInChildren<MeshRenderer>(true))
+                if (mr != null && (mr.gameObject.name == "Capsule" || mr.gameObject.name == "Sphere")) mr.enabled = false;
+
+            // Put it in the world the way real NPCs are built: a root at the feet (which the navigation agent moves and
+            // turns), with the avatar under it at exactly the offset and rotation it has inside its NPC. Setting the
+            // avatar's own rotation directly threw away its built-in tilt and left it lying face down in the air.
+            var npcRoot = source.transform;
+            var avatarT = source.Avatar.transform;
+            var localPos = Quaternion.Inverse(npcRoot.rotation) * (avatarT.position - npcRoot.position);
+            var localRot = Quaternion.Inverse(npcRoot.rotation) * avatarT.rotation;
+            var localScale = avatarT.localScale;
+
+            var root = new GameObject("Bum_" + seed);
+            UnityEngine.Object.DontDestroyOnLoad(root);
+            root.transform.position = position;
+            root.transform.rotation = Quaternion.Euler(0, (seed % 360), 0);
+
+            copy.transform.SetParent(root.transform, false);
+            copy.transform.localPosition = localPos;
+            copy.transform.localRotation = localRot;
+            copy.transform.localScale = localScale;
+            copy.SetActive(true);
+
+            var body = new Body
+            {
+                Root = root,
+                Appearance = copy.GetComponentInChildren<AvatarAppearance>(true),
+                Animation = copy.GetComponentInChildren<AvatarAnimation>(true),
+                Animator = copy.GetComponentInChildren<Animator>(true),
+            };
+            body.Avatar = copy.GetComponentInChildren<Il2CppScheduleOne.AvatarFramework.Avatar>(true);
+            body.DirectionCurve = dirCurve;
+            try
+            {
+                if (body.Avatar != null)
+                {
+                    // The avatar manages its own animation by distance (Avatar.UpdateAnimationActive). On a copy that
+                    // goes wrong (it tries to switch to the removed far-away impostor, errors, and leaves the animator
+                    // off), so make it think it's always close enough.
+                    body.Avatar._cullingRange = 1e7f;
+                    body.Avatar.SetVisible(true);
+                }
+            }
+            catch { }
+
+            // The townsperson we copied may have had their animation paused (indoors / far away); the copy inherits
+            // that and holds a frozen pose. Switch it back on.
+            try
+            {
+                if (body.Animator != null) { body.Animator.enabled = true; body.Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate; }
+                body.Animation?.SetAnimationEnabled(true);
+                body.Animation?.SetGrounded(true);
+            }
+            catch (Exception e) { Mod.Log.Warning($"Could not switch bum animation on: {e.Message}"); }
+            Mod.Log.Msg($"Bum avatar offset inside its NPC: pos {localPos}, rot {localRot.eulerAngles}");
+            body.AllAnimators = copy.GetComponentsInChildren<Animator>(true).ToArray();
+            Diagnose(body, copy, "at spawn");
+            body.DiagnoseAt = Time.unscaledTime + 3f;
+
+            Dress(body, source, seed);
+            try { body.Animator?.Rebind(); } catch { } // hierarchy changed (copied clothes removed, new ones added)
+            AddAgent(body, source, position);
+            return body;
+        }
+
+        // ---------------------------------------------------------------- look
+
+        static readonly string[] Tops = { "stainedsinglet", "stainedsinglet", "flannelbuttonupshirt", "tshirt", "buttonupshirtrolled" };
+        static readonly string[] Bottoms = { "cargopants", "cargopants", "jeans" };
+        static readonly string[] Shoes = { "combatboots", "sneakers", "sneakers" };
+        static readonly Color[] Dirty =
+        {
+            new Color32(0x5B, 0x52, 0x40, 255), new Color32(0x6E, 0x6A, 0x5E, 255), new Color32(0x4A, 0x5A, 0x3A, 255),
+            new Color32(0x7A, 0x5C, 0x3E, 255), new Color32(0x8A, 0x85, 0x78, 255), new Color32(0x3E, 0x3A, 0x34, 255),
+            new Color32(0x6B, 0x4E, 0x3A, 255), new Color32(0x55, 0x5E, 0x63, 255),
+        };
+
+        /// <summary>
+        /// The copy arrives wearing its townsperson's clothes and holding their things (a priest's robe, an umbrella,
+        /// brass knuckles...). ApplyOutfit only adds on top, because the copy doesn't know which pieces it has on, so
+        /// remove all worn clothing and anything held in the hands first. Hair and face (natural objects) stay.
+        /// </summary>
+        static void StripCopiedGear(Body body)
+        {
+            int clothes = 0, held = 0;
+            try
+            {
+                foreach (var o in body.Root.GetComponentsInChildren<AvatarObject>(true))
+                {
+                    if (o == null) continue;
+                    if (o.PrimaryType == AvatarObject.EType.Worn) { UnityEngine.Object.DestroyImmediate(o.gameObject); clothes++; }
+                }
+                if (body.Avatar != null)
+                {
+                    // The hand containers ARE the hand bones: their children include the finger bones, which must stay
+                    // (deleting them stretched the hands to a far-off point). Only remove props: children that show a
+                    // mesh and aren't part of the skeleton (umbrella, brass knuckles, phone...).
+                    foreach (var hand in new[] { body.Avatar._rightHandContainer, body.Avatar._leftHandContainer })
+                    {
+                        if (hand == null) continue;
+                        for (int i = hand.childCount - 1; i >= 0; i--)
+                        {
+                            var child = hand.GetChild(i);
+                            if (child.name.StartsWith("mixamorig")) continue;
+                            if (child.GetComponentsInChildren<Renderer>(true).Length == 0) continue;
+                            UnityEngine.Object.DestroyImmediate(child.gameObject); held++;
+                        }
+                    }
+                }
+                foreach (var eq in body.Root.GetComponentsInChildren<Il2CppScheduleOne.AvatarFramework.Equipping.AvatarEquippable>(true))
+                    if (eq != null) { UnityEngine.Object.DestroyImmediate(eq.gameObject); held++; }
+            }
+            catch (Exception e) { Mod.Log.Warning($"Could not strip a bum's copied clothes: {e.Message}"); }
+            if (Mod.Settings != null) Mod.Log.Msg($"Bum: removed {clothes} copied clothing piece(s) and {held} held item(s)");
+        }
+
+        static void Dress(Body body, NPC source, int seed)
+        {
+            if (body.Appearance == null) return;
+            var rng = new System.Random(seed);
+            StripCopiedGear(body);
+            try
+            {
+                // Body: the source's own body, a bit thinner, with greying or dull hair.
+                var src = source.Avatar.Appearance.AppliedNakedAppearance;
+                if (src != null)
+                {
+                    var naked = src.Clone();
+                    naked.Weight = Mathf.Clamp01(naked.Weight * 0.6f + (float)rng.NextDouble() * 0.15f);
+                    if (rng.NextDouble() < 0.5)
+                        naked.HairColor = Color.Lerp(naked.HairColor, new Color(0.55f, 0.53f, 0.5f), 0.4f + (float)rng.NextDouble() * 0.5f);
+                    body.Appearance.ApplyNakedAppearance(naked);
+                }
+            }
+            catch (Exception e) { Mod.Log.Warning($"Bum body look failed: {e.Message}"); }
+
+            try
+            {
+                Color C() => Dirty[rng.Next(Dirty.Length)];
+                var items = new List<(string id, Color c)>
+                {
+                    (Tops[rng.Next(Tops.Length)], C()),
+                    (Bottoms[rng.Next(Bottoms.Length)], C()),
+                    (Shoes[rng.Next(Shoes.Length)], C()),
+                };
+                if (rng.NextDouble() < 0.6) items.Add(("fingerlessgloves", C()));
+                double hat = rng.NextDouble();
+                if (hat < 0.5) items.Add(("beanie", C())); else if (hat < 0.65) items.Add(("cap", C()));
+
+                var list = new Il2CppSystem.Collections.Generic.List<SerializedAvatarObject>();
+                foreach (var (id, c) in items)
+                {
+                    var colors = new Il2CppReferenceArray<SerializedColorProperty>(new[] { new SerializedColorProperty("MainColor", c) });
+                    list.Add(new SerializedAvatarObject(id, colors));
+                }
+                body.Appearance.ApplyOutfit(list);
+            }
+            catch (Exception e) { Mod.Log.Warning($"Bum outfit failed: {e.Message}"); }
+        }
+
+        // ---------------------------------------------------------------- walking
+
+        static void AddAgent(Body body, NPC source, Vector3 position)
+        {
+            try
+            {
+                var agent = body.Root.AddComponent<NavMeshAgent>();
+                var template = source.GetComponentInChildren<NavMeshAgent>(true);
+                if (template != null)
+                {
+                    agent.agentTypeID = template.agentTypeID;
+                    agent.radius = template.radius;
+                    agent.height = template.height;
+                    agent.baseOffset = template.baseOffset;
+                    agent.areaMask = template.areaMask;
+                }
+                agent.speed = Mathf.Clamp(Mod.Settings.WanderSpeed, 0.2f, 3f); // set per state each frame by BumManager
+                agent.angularSpeed = 220f;
+                agent.acceleration = 5f;
+                agent.stoppingDistance = 0.8f;
+                agent.autoBraking = true;
+                if (NavMesh.SamplePosition(position, out var hit, 10f, NavMesh.AllAreas)) agent.Warp(hit.position);
+                body.Agent = agent;
+            }
+            catch (Exception e) { Mod.Log.Warning($"Bum navigation failed: {e.Message}"); }
+        }
+
+        /// <summary>A random reachable point within `radius` of `around` (or null).</summary>
+        public static Vector3? RandomPoint(Vector3 around, float minRadius, float radius)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                var dir = UnityEngine.Random.insideUnitCircle.normalized * UnityEngine.Random.Range(minRadius, radius);
+                var p = around + new Vector3(dir.x, 0, dir.y);
+                if (NavMesh.SamplePosition(p, out var hit, 6f, NavMesh.AllAreas)) return hit.position;
+            }
+            return null;
+        }
+
+        /// <summary>Log the state of the bum's animators and skeleton (to work out why it might not animate).</summary>
+        static void Diagnose(Body body, GameObject copy, string when)
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder($"Bum animation check ({when}): ");
+                foreach (var an in body.AllAnimators)
+                {
+                    if (an == null) continue;
+                    var st = an.GetCurrentAnimatorStateInfo(0);
+                    sb.Append($"[animator on '{an.gameObject.name}' enabled={an.enabled} active={an.isActiveAndEnabled} speed={an.speed} " +
+                              $"controller={(an.runtimeAnimatorController != null ? an.runtimeAnimatorController.name : "none")} " +
+                              $"avatar={(an.avatar != null ? an.avatar.name : "none")} culling={an.cullingMode} " +
+                              $"state={st.shortNameHash} time={st.normalizedTime:0.000} driven={(an == body.Animator ? "yes" : "no")} " +
+                              $"Direction(actual)={SafeFloat(an, "Direction"):0.000}] ");
+                }
+                int own = 0, foreign = 0;
+                foreach (var r in copy.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    var bones = r.bones;
+                    if (bones == null || bones.Length == 0 || bones[0] == null) continue;
+                    if (bones[0].IsChildOf(copy.transform)) own++; else foreign++;
+                }
+                sb.Append($"skinned meshes using the bum's own bones: {own}, using bones elsewhere: {foreign}");
+                Mod.Log.Msg(sb.ToString());
+            }
+            catch (Exception e) { Mod.Log.Warning($"Bum animation check failed: {e.Message}"); }
+        }
+
+        static float SafeFloat(Animator an, string p) { try { return an.GetFloat(p); } catch { return float.NaN; } }
+
+        static bool _loggedAnim;
+
+        /// <summary>Drive the walk animation from the agent's speed.</summary>
+        public static void Animate(Body body)
+        {
+            try
+            {
+                float speed = body.Agent != null ? body.Agent.velocity.magnitude : 0f;
+                if (body.Animator == null) return;
+                // Keep animation on: game code on the avatar can switch the animator off (see Create).
+                // Keep every animator on the bum running at normal speed: the copied townsperson may have had
+                // animation paused (switched off or speed 0), and game code can switch it off again.
+                foreach (var an in body.AllAnimators)
+                {
+                    if (an == null) continue;
+                    if (!an.enabled) an.enabled = true;
+                    if (an.speed <= 0f) an.speed = 1f; // paused by the copied NPC's state
+                }
+                if (!body.Animator.enabled) body.Animator.enabled = true;
+                body.Animator.SetBool("isCrouched", body.Crouch);
+
+                // AvatarAnimation.SetDirection only sets a target that the NPC's own update loop normally applies, and
+                // the copy has no NPC, so drive the animator directly: speed -> the game's speed-to-animation curve
+                // (scaled by MaxDirectionSpeed = run speed), smoothed so starting/stopping isn't abrupt.
+                float target, playback = 1f;
+                if (WalkCalibration.Known && speed > 0.15f)
+                {
+                    // Use the value real NPCs use when walking, and slow the animation to the bum's slower pace so
+                    // the legs keep step with the ground (a tiny value would blend mostly into standing still).
+                    target = WalkCalibration.Direction;
+                    playback = Mathf.Clamp(speed / WalkCalibration.Speed, 0.35f, 1.5f);
+                }
+                else
+                {
+                    float norm = Mathf.Clamp01(speed / Mathf.Max(0.1f, AvatarAnimation.MaxDirectionSpeed));
+                    target = norm;
+                    try
+                    {
+                        var curve = body.DirectionCurve;
+                        if (curve != null && curve.length > 0) target = curve.Evaluate(norm);
+                    }
+                    catch { }
+                }
+                body.Direction = Mathf.MoveTowards(body.Direction, target, Time.deltaTime * 2f);
+                body.Animator.speed = playback;
+                body.Animator.SetFloat("Direction", body.Direction);
+                if (body.DiagnoseAt > 0 && Time.unscaledTime >= body.DiagnoseAt)
+                {
+                    body.DiagnoseAt = 0;
+                    Diagnose(body, body.Root, $"3 s later, moving at {speed:0.00} m/s, mod set Direction {body.Direction:0.000}");
+                }
+                body.Animator.SetFloat("Strafe", 0f);
+                body.Animator.SetBool("isGrounded", true);
+
+                if (!_loggedAnim && speed > 0.3f)
+                {
+                    _loggedAnim = true;
+                    Mod.Log.Msg($"Bum walking: speed {speed:0.00} m/s -> Direction {target:0.000} (MaxDirectionSpeed {AvatarAnimation.MaxDirectionSpeed})");
+                }
+            }
+            catch { }
+        }
+    }
+    /// <summary>
+    /// What a walk looks like for real NPCs: measured from townspeople walking near the player (their navigation
+    /// speed and the animator's Direction value at that moment), so bums can use the same value.
+    /// </summary>
+    public static class WalkCalibration
+    {
+        public static bool Known => Speed > 0.1f;
+        public static float Speed, Direction;
+        static readonly List<(float speed, float dir)> Samples = new();
+        static float _next;
+        static bool _logged;
+
+        public static void Update(Vector3 player, List<NPC> npcs)
+        {
+            if (Time.unscaledTime < _next || npcs == null) return;
+            _next = Time.unscaledTime + 3f;
+            try
+            {
+                foreach (var n in npcs)
+                {
+                    if (n == null || n.Avatar == null) continue;
+                    if ((n.transform.position - player).sqrMagnitude > 60f * 60f) continue;
+                    var agent = n.GetComponentInChildren<NavMeshAgent>();
+                    if (agent == null || !agent.enabled) continue;
+                    float v = agent.velocity.magnitude;
+                    if (v < 0.8f || v > 3f) continue; // walking, not standing or running
+                    var an = n.Avatar.GetComponentInChildren<Animator>();
+                    if (an == null || !an.isActiveAndEnabled) continue;
+                    float d = an.GetFloat("Direction");
+                    if (d <= 0.05f) continue;
+                    Samples.Add((v, d));
+                    if (Samples.Count > 40) Samples.RemoveAt(0);
+                }
+                if (Samples.Count >= 3)
+                {
+                    var bySpeed = Samples.OrderBy(x => x.speed).ToList();
+                    var mid = bySpeed[bySpeed.Count / 2];
+                    Speed = mid.speed; Direction = mid.dir;
+                    if (!_logged) { _logged = true; Mod.Log.Msg($"Measured a real NPC walk: {Speed:0.00} m/s with Direction {Direction:0.000}"); }
+                }
+            }
+            catch { }
+        }
+    }
+}
