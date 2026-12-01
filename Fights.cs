@@ -23,7 +23,7 @@ namespace Bums
         static float _nextCheck;
         static readonly System.Random Rng = new();
 
-        const float MeetTimeout = 25f, BrawlSeconds = 6f, KnockedOutSeconds = 25f;
+        const float MeetTimeout = 12f, BrawlSeconds = 6f, KnockedOutSeconds = 25f;
 
         public static bool IsFighting(BumActor a) => _fight != null && (_fight.A == a || _fight.B == a);
 
@@ -51,6 +51,7 @@ namespace Bums
                 {
                     if (actA.Talking || actB.Talking || actA.SendAwayAfterTalk || actB.SendAwayAfterTalk) continue; // after the chat
                     _fight = new Fight { A = actA, B = actB, StartedAt = now };
+                    foreach (var x in new[] { actA, actB }) { x.Body.Crouch = false; x.PickupDoneAt = -1f; x.Target = null; } // stop mid-pickup
                     Mod.Trace($"{a.Name} and {b.Name} are fighting over {Regions.Name(group.Key)}");
                     return;
                 }
@@ -77,7 +78,7 @@ namespace Bums
             if (f.BrawlUntil < 0f)
             {
                 // Walk at each other.
-                if (d < 1.3f || now - f.StartedAt > MeetTimeout) { f.BrawlUntil = now + BrawlSeconds; Stop(f.A); Stop(f.B); }
+                if (d < 1.8f || now - f.StartedAt > MeetTimeout) { f.BrawlUntil = now + BrawlSeconds; Stop(f.A); Stop(f.B); }
                 else { Approach(f.A, pb); Approach(f.B, pa); }
                 return;
             }
@@ -87,7 +88,7 @@ namespace Bums
             if (now >= f.NextBob)
             {
                 f.NextBob = now + 0.25f + (float)Rng.NextDouble() * 0.3f;
-                f.A.Body.Crouch = Rng.NextDouble() < 0.5; f.B.Body.Crouch = Rng.NextDouble() < 0.5;
+                f.A.Body.Crouch = Rng.NextDouble() < 0.12; f.B.Body.Crouch = Rng.NextDouble() < 0.12; // the odd duck, mostly punches
                 var lunger = Rng.NextDouble() < 0.5 ? f.A : f.B;
                 var other = lunger == f.A ? f.B : f.A;
                 Swing(lunger.Body.Animator, other.Body.Animator);
@@ -196,6 +197,9 @@ namespace Bums
                     dir = (dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.back) * 6f;
                     body.Avatar.EnableRagdollAndApplyForce(chest, dir);
                     ragdolled = body.Avatar.Ragdolled;
+                    // The bum's animators would keep holding them upright over the ragdoll: switch them off.
+                    if (ragdolled) foreach (var an in body.AllAnimators) if (an != null) an.enabled = false;
+                    if (ragdolled && body.Animator != null) body.Animator.enabled = false;
                 }
             }
             catch (Exception e) { Mod.Log.Warning($"Bum ragdoll failed: {e.Message}"); }
@@ -211,8 +215,31 @@ namespace Bums
                 }
                 catch { }
             }
+            actor.KoCheckAt = ragdolled ? now + 1.5f : -1f;
             Mod.Log.Msg($"{loser.Name} is out cold ({(ragdolled ? "ragdoll" : "fallback pose")})");
             Sleep(actor);
+        }
+
+        /// <summary>
+        /// 1.5 s after a ragdoll knock-out: if the head is still up high the ragdoll didn't take, so lay them down.
+        /// </summary>
+        public static void CheckFallen(BumActor actor)
+        {
+            actor.KoCheckAt = -1f;
+            try
+            {
+                var body = actor.Body;
+                var head = body.Animator != null ? body.Animator.GetBoneTransform(HumanBodyBones.Head) : null;
+                float up = head != null ? head.position.y - body.Root.transform.position.y : 99f;
+                if (up < 0.8f) { Mod.Log.Msg($"{actor.Name} is down (head {up:0.00} m up)"); return; }
+                Mod.Log.Msg($"{actor.Name}'s ragdoll didn't drop them (head {up:0.00} m up); laying them down instead");
+                try { body.Avatar?.DisableRagdoll(); } catch { }
+                var t = body.Root.transform;
+                t.rotation = Quaternion.AngleAxis(-90f, t.right) * t.rotation;
+                t.position += Vector3.up * 0.12f;
+                foreach (var an in body.AllAnimators) if (an != null) { an.enabled = true; an.speed = 0f; }
+            }
+            catch (Exception e) { Mod.Log.Warning($"Knock-out check failed: {e.Message}"); }
         }
 
         /// <summary>The "Zzz" a knocked-out townsperson gets: borrowed from a real NPC's unconscious behaviour.</summary>

@@ -416,7 +416,8 @@ namespace Bums
                     if (r == null) continue;
                     string mesh = r.TryCast<SkinnedMeshRenderer>()?.sharedMesh?.name ?? r.GetComponent<MeshFilter>()?.sharedMesh?.name ?? "-";
                     if (mesh.StartsWith("Body_")) continue;
-                    var ao = r.GetComponentInParent<AvatarObject>(true);
+                    AvatarObject ao = null;
+                    for (var c = r.transform; c != null && ao == null; c = c.parent) ao = c.GetComponent<AvatarObject>();
                     string kind = ao == null ? "no AvatarObject" : $"{ao.GetIl2CppType().Name} '{ao.Id}' {ao.PrimaryType}";
                     string mat = r.sharedMaterial != null ? r.sharedMaterial.name : "-";
                     sb.Append($"\n   {Path(r.transform, body.Root.transform)} mesh={mesh} mat={mat} on={r.enabled && r.gameObject.activeInHierarchy} ({kind})");
@@ -450,8 +451,9 @@ namespace Bums
         static void ScanHair(Body body, bool log)
         {
             var hidden = new List<Renderer>();
-            foreach (var h in body.Root.GetComponentsInChildren<HairAvatarObject>(true))
-                if (h != null) foreach (var r in h.GetComponentsInChildren<Renderer>(true)) if (r != null) hidden.Add(r);
+            // (GetComponentsInChildren<HairAvatarObject> finds nothing through IL2CPP: look for AvatarObjects and cast.)
+            foreach (var o in body.Root.GetComponentsInChildren<AvatarObject>(true))
+                if (o != null && o.TryCast<HairAvatarObject>() is HairAvatarObject h) foreach (var r in h.GetComponentsInChildren<Renderer>(true)) if (r != null) hidden.Add(r);
             if (log || hidden.Count != body.HiddenHair.Length) Mod.Log.Msg($"Bum: hat on, hiding {hidden.Count} hair renderer(s)");
             body.HiddenHair = hidden.ToArray();
         }

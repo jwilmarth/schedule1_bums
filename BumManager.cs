@@ -32,6 +32,7 @@ namespace Bums
         public float LeaveDeadline;
         public bool KnockedOut;             // lost a turf fight: lying out cold, then gone
         public float KnockedOutUntil;
+        public float KoCheckAt = -1f;       // when to check the ragdoll actually dropped them
 
         public bool Alive => Body?.Root != null;
         public Vector3 Position => Body.Root.transform.position;
@@ -117,6 +118,7 @@ namespace Bums
                 if (!a.Alive) { Actors.RemoveAt(i); continue; }
                 if (a.KnockedOut)
                 {
+                    if (a.KoCheckAt > 0 && now >= a.KoCheckAt) Fights.CheckFallen(a);
                     // Lies where they fell, asleep, until you leave the area (or 10 minutes pass).
                     float far = s.ShowDistance + 30f;
                     if ((a.Position - player).sqrMagnitude > far * far || now > a.KnockedOutUntil + 600f)
