@@ -73,7 +73,8 @@ namespace Bums
         public string HiredOn { get; set; }
         public long OutColdUntil { get; set; }      // knocked out until this game minute (GameClock.Now); 0 = awake
 
-        public bool IsOutCold() { if (OutColdUntil <= 0 || OutColdUntil > 1_000_000_000L) return false; // (huge = an old real-time value) long now = GameClock.Now(); return now < 0 || now < OutColdUntil; }
+        // (a huge value is a leftover real-time stamp from an earlier build: treat as awake)
+        public bool IsOutCold() { if (OutColdUntil <= 0 || OutColdUntil > 1_000_000_000L) return false; long now = GameClock.Now(); return now < 0 || now < OutColdUntil; }
     }
 
     public class SaveData
