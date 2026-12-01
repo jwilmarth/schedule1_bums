@@ -180,6 +180,50 @@ namespace Bums
             new Color32(0x6B, 0x4E, 0x3A, 255), new Color32(0x55, 0x5E, 0x63, 255),
         };
 
+        static readonly Color[] WeatheredHair =
+        {
+            new Color32(0x8E, 0x8A, 0x84, 255), new Color32(0xB5, 0xB0, 0xA6, 255), new Color32(0x5E, 0x5A, 0x55, 255), // greys
+            new Color32(0x4A, 0x38, 0x2A, 255), new Color32(0x3A, 0x2E, 0x26, 255),                                    // dirty browns
+            new Color32(0x2A, 0x26, 0x24, 255),                                                                         // faded black
+            new Color32(0x9C, 0x86, 0x5C, 255), new Color32(0x7E, 0x5E, 0x3E, 255),                                    // dirty blond / ginger
+        };
+
+        static List<string> _faces, _hairs;
+
+        /// <summary>Replace the townsperson's face and hairstyle with random ones from the game's options.</summary>
+        static void SwapFaceAndHair(NakedAppearance naked, System.Random rng)
+        {
+            try
+            {
+                if (_faces == null)
+                {
+                    _faces = new List<string>(); _hairs = new List<string>();
+                    var all = AvatarObjectLibrary.GetAllAvatarObjects();
+                    if (all == null || all.Count == 0) { AvatarObjectLibrary.Initialize(); all = AvatarObjectLibrary.GetAllAvatarObjects(); }
+                    for (int i = 0; all != null && i < all.Count; i++)
+                    {
+                        var o = all[i];
+                        if (o == null || string.IsNullOrEmpty(o.Id)) continue;
+                        if (o.TryCast<FaceAvatarObject>() != null) _faces.Add(o.Id);
+                        else if (o.TryCast<HairAvatarObject>() != null) _hairs.Add(o.Id);
+                    }
+                }
+                var keep = new List<SerializedAvatarObject>();
+                var objs = naked.AvatarObjects;
+                for (int i = 0; objs != null && i < objs.Length; i++)
+                {
+                    var o = objs[i];
+                    if (o == null || o.IsNull() || _faces.Contains(o.Id) || _hairs.Contains(o.Id)) continue;
+                    keep.Add(o);
+                }
+                var none = new Il2CppReferenceArray<SerializedColorProperty>(0);
+                if (_faces.Count > 0) keep.Add(new SerializedAvatarObject(_faces[rng.Next(_faces.Count)], none));
+                if (_hairs.Count > 0 && rng.NextDouble() > 0.15) keep.Add(new SerializedAvatarObject(_hairs[rng.Next(_hairs.Count)], none)); // 15%: no hair
+                naked.AvatarObjects = new Il2CppReferenceArray<SerializedAvatarObject>(keep.ToArray());
+            }
+            catch (Exception e) { Mod.Log.Warning($"Could not change a bum's face/hair: {e.Message}"); }
+        }
+
         /// <summary>
         /// The copy arrives wearing its townsperson's clothes and holding their things (a priest's robe, an umbrella,
         /// brass knuckles...). ApplyOutfit only adds on top, because the copy doesn't know which pieces it has on, so
@@ -226,14 +270,22 @@ namespace Bums
             StripCopiedGear(body);
             try
             {
-                // Body: the source's own body, a bit thinner, with greying or dull hair.
+                // Body: based on the townsperson, but drifted far enough that they aren't recognisable: a different
+                // face and hairstyle, weathered hair and skin, and a new build. All from the seed, so a bum looks the
+                // same every time they appear.
                 var src = source.Avatar.Appearance.AppliedNakedAppearance;
                 if (src != null)
                 {
                     var naked = src.Clone();
-                    naked.Weight = Mathf.Clamp01(naked.Weight * 0.6f + (float)rng.NextDouble() * 0.15f);
-                    if (rng.NextDouble() < 0.5)
-                        naked.HairColor = Color.Lerp(naked.HairColor, new Color(0.55f, 0.53f, 0.5f), 0.4f + (float)rng.NextDouble() * 0.5f);
+                    float R() => (float)rng.NextDouble();
+                    naked.Weight = Mathf.Clamp01(0.05f + R() * R() * 0.6f);            // mostly thin
+                    naked.Height = Mathf.Clamp(naked.Height + (R() - 0.5f) * 0.14f, 1.6f, 1.9f);
+                    naked.HairColor = WeatheredHair[rng.Next(WeatheredHair.Length)];
+                    var skin = naked.SkinColor;                                        // a touch darker and duller
+                    float grey = (skin.r + skin.g + skin.b) / 3f;
+                    naked.SkinColor = Color.Lerp(skin, new Color(grey, grey, grey), 0.15f) * (0.88f + R() * 0.08f);
+                    naked.SkinColor = new Color(naked.SkinColor.r, naked.SkinColor.g, naked.SkinColor.b, 1f);
+                    SwapFaceAndHair(naked, rng);
                     body.Appearance.ApplyNakedAppearance(naked);
                 }
             }
