@@ -51,6 +51,20 @@ namespace Bums
             "Whistlin' Walt", "Doc", "Penny", "Rags", "Mumbles", "Lucky", "Hank the Tank", "Bottlecap Betty",
         };
 
+        /// <summary>A name no hired or visible bum already has (two "Lou"s made fight notices read "Lou knocked out Lou").</summary>
+        static string NewName()
+        {
+            var used = new HashSet<string>(Actors.Select(x => x.Name));
+            if (Store.Data != null) foreach (var h in Store.Data.Hired) used.Add(h.Name);
+            var free = Names.Where(n => !used.Contains(n)).ToList();
+            if (free.Count > 0) return free[Rng.Next(free.Count)];
+            for (int k = 2; ; k++)
+            {
+                var n = $"{Names[Rng.Next(Names.Length)]} the {(k == 2 ? "Second" : k == 3 ? "Third" : k + "th")}";
+                if (!used.Contains(n)) return n;
+            }
+        }
+
         static Vector3? PlayerPos()
         {
             try { var m = PlayerSingleton<PlayerMovement>.Instance; return m != null ? m.transform.position : null; }
@@ -114,7 +128,7 @@ namespace Bums
                     var spot = BumAvatar.RandomPoint(player, 25f, 45f);
                     if (spot != null)
                     {
-                        var a = Spawn(Names[Rng.Next(Names.Length)], Rng.Next(1, int.MaxValue), null, spot.Value, null);
+                        var a = Spawn(NewName(), Rng.Next(1, int.MaxValue), null, spot.Value, null);
                         if (a != null) { a.LeaveAt = now + s.WanderMinutes * 60f; Mod.Log.Msg($"A bum named {a.Name} is wandering nearby"); }
                     }
                 }
@@ -483,7 +497,7 @@ namespace Bums
             foreach (var w in Actors.Where(a => a.Hired == null && !a.Talking).ToList()) { Despawn(w, false); Actors.Remove(w); }
             var spot = BumAvatar.RandomPoint(pp.Value, 4f, 8f);
             if (spot == null) { Mod.Log.Msg("No walkable spot near you for a bum"); return; }
-            var a = Spawn(Names[Rng.Next(Names.Length)], Rng.Next(1, int.MaxValue), null, spot.Value, null);
+            var a = Spawn(NewName(), Rng.Next(1, int.MaxValue), null, spot.Value, null);
             if (a != null) { a.LeaveAt = Time.unscaledTime + Mod.Settings.WanderMinutes * 60f; Mod.Log.Msg($"Spawned {a.Name} near you (F7)"); }
         }
 
