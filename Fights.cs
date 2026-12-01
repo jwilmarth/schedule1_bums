@@ -23,11 +23,11 @@ namespace Bums
         static float _nextCheck;
         static readonly System.Random Rng = new();
 
-        const float MeetTimeout = 12f, BrawlSeconds = 6f, KnockedOutSeconds = 25f;
+        const float MeetTimeout = 30f, BrawlSeconds = 6f, KnockedOutSeconds = 25f;
 
         public static bool IsFighting(BumActor a) => _fight != null && (_fight.A == a || _fight.B == a);
 
-        public static void Reset() => _fight = null;
+        public static void Reset() { _fight = null; _cooldown.Clear(); }
 
         /// <summary>Another hired bum already works this region (for the talk window's warning).</summary>
         public static HiredBum Rival(string region, HiredBum except) =>
@@ -38,29 +38,41 @@ namespace Bums
             if (Store.Data == null) return;
             if (_fight != null) { RunFight(now); return; }
             if (now < _nextCheck) return;
-            _nextCheck = now + 2f;
+            _nextCheck = now + CheckSeconds;
 
+            // Bums sharing a part of town only fight when they run into each other. Near you: when one comes within
+            // NoticeDistance of the other. Away from you: now and then they cross paths (OffscreenFightChance per minute).
+            var st = Mod.Settings;
             foreach (var group in Store.Data.Hired.Where(h => h.Region != null).GroupBy(h => h.Region))
             {
-                var list = group.ToList(); // in hiring order: the first is the incumbent
-                if (list.Count < 2) continue;
-                HiredBum a = list[0], b = list[1];
-                var actA = BumManager.Actors.FirstOrDefault(x => x.Hired == a && x.Alive);
-                var actB = BumManager.Actors.FirstOrDefault(x => x.Hired == b && x.Alive);
-                if (actA != null && actB != null)
-                {
-                    if (actA.Talking || actB.Talking || actA.SendAwayAfterTalk || actB.SendAwayAfterTalk) continue; // after the chat
-                    _fight = new Fight { A = actA, B = actB, StartedAt = now };
-                    foreach (var x in new[] { actA, actB }) { x.Body.Crouch = false; x.PickupDoneAt = -1f; x.Target = null; } // stop mid-pickup
-                    Mod.Trace($"{a.Name} and {b.Name} are fighting over {Regions.Name(group.Key)}");
-                    return;
-                }
-                // At least one is away from you: settled out of sight.
-                var loser = PickLoser(a, b);
-                KnockOut(loser, loser == a ? b : a, BumManager.Actors.FirstOrDefault(x => x.Hired == loser && x.Alive), now);
-                return;
+                var list = group.ToList(); // in hiring order: earlier = incumbent
+                for (int i = 0; i < list.Count; i++)
+                    for (int j = i + 1; j < list.Count; j++)
+                    {
+                        HiredBum a = list[i], b = list[j];
+                        if (_cooldown.TryGetValue((a, b), out var until) && now < until) continue;
+                        var actA = BumManager.Actors.FirstOrDefault(x => x.Hired == a && x.Alive);
+                        var actB = BumManager.Actors.FirstOrDefault(x => x.Hired == b && x.Alive);
+                        if (actA != null && actB != null)
+                        {
+                            if (Vector3.Distance(actA.Position, actB.Position) > st.NoticeDistance) continue;
+                            if (actA.Talking || actB.Talking || actA.SendAwayAfterTalk || actB.SendAwayAfterTalk) continue; // after the chat
+                            _fight = new Fight { A = actA, B = actB, StartedAt = now };
+                            foreach (var x in new[] { actA, actB }) { x.Body.Crouch = false; x.PickupDoneAt = -1f; x.Target = null; } // stop mid-pickup
+                            Mod.Trace($"{a.Name} spotted {b.Name} on their patch in {Regions.Name(group.Key)}: fight!");
+                            return;
+                        }
+                        if (actA != null || actB != null) continue; // one near you, one away: they can't meet right now
+                        if (Rng.NextDouble() >= st.OffscreenFightChance * (CheckSeconds / 60f)) continue;
+                        var loser = PickLoser(a, b);
+                        KnockOut(loser, loser == a ? b : a, null, now);
+                        return;
+                    }
             }
         }
+
+        const float CheckSeconds = 2f;
+        static readonly Dictionary<(HiredBum, HiredBum), float> _cooldown = new(); // pairs that couldn't reach each other
 
         // The incumbent knows the turf: 60% to keep it.
         static HiredBum PickLoser(HiredBum incumbent, HiredBum newcomer) => Rng.NextDouble() < 0.6 ? newcomer : incumbent;
@@ -78,7 +90,15 @@ namespace Bums
             if (f.BrawlUntil < 0f)
             {
                 // Walk at each other.
-                if (d < 1.8f || now - f.StartedAt > MeetTimeout) { f.BrawlUntil = now + BrawlSeconds; Stop(f.A); Stop(f.B); }
+                // Close the distance first; blows only once they're face to face.
+                if (d < 1.6f) { f.BrawlUntil = now + BrawlSeconds; Stop(f.A); Stop(f.B); }
+                else if (now - f.StartedAt > MeetTimeout)
+                {
+                    // Couldn't reach each other (a fence, a road...): back to work, and leave it a while.
+                    _cooldown[(f.A.Hired, f.B.Hired)] = now + 120f;
+                    Mod.Trace($"{f.A.Name} and {f.B.Name} couldn't reach each other; back to work");
+                    End(f);
+                }
                 else { Approach(f.A, pb); Approach(f.B, pa); }
                 return;
             }

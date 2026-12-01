@@ -205,7 +205,7 @@ namespace Bums
                     GUILayout.Label($"Bums working for you: {BumManager.HiredCount}/{s.MaxHired}", O());
                     var rival = Fights.Rival(a.Region, null);
                     if (rival != null)
-                        GUILayout.Label($"{rival.Name} already works {Regions.Name(a.Region)}. Two bums on one patch will fight until one is out cold.", O(GUILayout.Width(430)));
+                        GUILayout.Label($"{rival.Name} already works {Regions.Name(a.Region)}. Bums sharing a patch fight if they run into each other.", O(GUILayout.Width(430)));
                     GUILayout.Space(8);
                     if (GUILayout.Button($"Hire {a.Name}  (${s.HireCost:0} + trash grabber)", O(GUILayout.Height(30))))
                     {
@@ -231,7 +231,7 @@ namespace Bums
                         {
                             if (r.ToString() == h.Region) continue;
                             var taken = Fights.Rival(r.ToString(), h);
-                            if (GUILayout.Button(Regions.Name(r) + (taken != null ? $"  ({taken.Name} works here: they'll fight)" : ""), O(GUILayout.Height(26))))
+                            if (GUILayout.Button(Regions.Name(r) + (taken != null ? $"  ({taken.Name} works here: they may fight)" : ""), O(GUILayout.Height(26))))
                             {
                                 var why = BumManager.SendTo(a, r);
                                 _message = why ?? $"\"{Regions.Name(r)}? Sure thing, boss. I'll head over there.\"";

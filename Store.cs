@@ -31,6 +31,8 @@ namespace Bums
         public float WanderSpeed { get; set; } = 1.5f;
         /// <summary>Walking pace once hired: brisker, they've got work to do.</summary>
         public float WorkSpeed { get; set; } = 1.85f;
+        public float NoticeDistance { get; set; } = 15f;       // bums sharing a patch fight when this close (near you)
+        public float OffscreenFightChance { get; set; } = 0.02f; // per minute, per pair sharing a patch, away from you
 
         public static readonly JsonSerializerOptions Json = new()
         {

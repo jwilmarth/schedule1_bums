@@ -11,10 +11,11 @@ and a trash grabber** and they'll pick up litter around their part of town, spli
 - **Working:** a hired bum keeps to the part of town (region) where you met them.
   - Near you, they walk to litter they can reach, crouch to pick it up, and it's removed from the world.
   - Away from you, they're simulated: every minute each one removes a few real pieces of trash from their region.
-- **Turf:** only one bum works each part of town. Hire a second bum in the same region (or send one where another
-  already works) and they fight until one is out cold. The incumbent wins 60% of the time; the loser quits (their
-  unpaid share is paid out first). Near you, you see the fight: the loser drops in a ragdoll and sleeps it off where
-  they fell until you leave the area. Away from you, you get a phone notification.
+- **Turf:** bums don't like sharing. Two hired bums in the same part of town fight when they run into each other:
+  near you, when one comes within `NoticeDistance` (15 m) of the other they walk up and trade blows; away from you,
+  they cross paths now and then (`OffscreenFightChance`, 2% a minute per pair). So several bums in one area can pay,
+  but it's a gamble. The incumbent wins 60% of the time; the loser quits (their unpaid share is paid out first),
+  drops in a ragdoll and sleeps it off where they fell until you leave. Away from you, you get a phone notification.
 - **Money:** each piece earns its in-game recycling value. Your share (50% by default) is paid into your bank as a
   "Bum recycling" transaction every few minutes.
 - **Talking to a hired bum** shows what they've collected and earned you, and lets you **send them to another part of
@@ -38,6 +39,8 @@ and a trash grabber** and they'll pick up litter around their part of town, spli
 | `PayoutMinutes` | 3 | How often your share is paid |
 | `ShowDistance` | 70 | Hired bums appear and work on screen within this many metres |
 | `WanderSpeed` / `WorkSpeed` | 1.5 / 1.85 | Walking pace (m/s) unhired / hired |
+| `NoticeDistance` | 15 | Bums sharing a part of town fight when this close (m) |
+| `OffscreenFightChance` | 0.02 | Chance per minute that a pair sharing a part of town meets away from you |
 
 **F7** spawns a wandering bum next to you (for testing).
 
