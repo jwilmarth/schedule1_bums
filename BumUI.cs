@@ -85,7 +85,7 @@ namespace Bums
                 BumActor best = null; float bestD = 2.3f * 2.3f;
                 foreach (var a in BumManager.Actors)
                 {
-                    if (!a.Alive) continue;
+                    if (!a.Alive || a.KnockedOut || Fights.IsFighting(a)) continue;
                     var to = a.Position + Vector3.up * 1.2f - from;
                     var d = to.sqrMagnitude;
                     if (d < bestD && Vector3.Dot(to.normalized, fwd) > 0.6f) { bestD = d; best = a; }
@@ -203,6 +203,9 @@ namespace Bums
                     GUILayout.Label($"Cash: ${BumManager.Cash:0}  {(cash ? "(enough)" : $"(need ${s.HireCost:0})")}", O());
                     GUILayout.Label($"Trash grabber in hotbar: {(grabber ? "yes" : "no")}", O());
                     GUILayout.Label($"Bums working for you: {BumManager.HiredCount}/{s.MaxHired}", O());
+                    var rival = Fights.Rival(a.Region, null);
+                    if (rival != null)
+                        GUILayout.Label($"{rival.Name} already works {Regions.Name(a.Region)}. Two bums on one patch will fight until one is out cold.", O(GUILayout.Width(430)));
                     GUILayout.Space(8);
                     if (GUILayout.Button($"Hire {a.Name}  (${s.HireCost:0} + trash grabber)", O(GUILayout.Height(30))))
                     {
@@ -227,7 +230,8 @@ namespace Bums
                         foreach (var r in Regions.Unlocked())
                         {
                             if (r.ToString() == h.Region) continue;
-                            if (GUILayout.Button(Regions.Name(r), O(GUILayout.Height(26))))
+                            var taken = Fights.Rival(r.ToString(), h);
+                            if (GUILayout.Button(Regions.Name(r) + (taken != null ? $"  ({taken.Name} works here: they'll fight)" : ""), O(GUILayout.Height(26))))
                             {
                                 var why = BumManager.SendTo(a, r);
                                 _message = why ?? $"\"{Regions.Name(r)}? Sure thing, boss. I'll head over there.\"";

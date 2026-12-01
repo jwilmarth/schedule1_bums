@@ -43,6 +43,7 @@ namespace Bums
             public bool Crouch;         // bending down to pick something up
             public Animator[] AllAnimators = new Animator[0];
             public float DiagnoseAt;    // time for the follow-up animation diagnosis
+            public Renderer[] HiddenHair = new Renderer[0]; // hair under a hat, kept hidden every frame
         }
 
         /// <summary>Pick a townsperson to base a new bum on (any NPC with an avatar).</summary>
@@ -326,6 +327,16 @@ namespace Bums
                 // game re-check which worn items hide hair.
                 if (wearingHat) body.Appearance.SetHairVisible(false);
                 else body.Appearance.RefreshHairBlocked();
+                // SetHairVisible alone didn't stick (the avatar re-shows renderers when its visibility updates), so
+                // keep the hair's renderers switched off from Animate every frame.
+                if (wearingHat)
+                {
+                    var hidden = new List<Renderer>();
+                    foreach (var h in body.Root.GetComponentsInChildren<HairAvatarObject>(true))
+                        if (h != null) foreach (var r in h.GetComponentsInChildren<Renderer>(true)) if (r != null) hidden.Add(r);
+                    body.HiddenHair = hidden.ToArray();
+                    Mod.Log.Msg($"Bum: hat on, hiding {hidden.Count} hair renderer(s)");
+                }
             }
             catch (Exception e) { Mod.Log.Warning($"Bum outfit failed: {e.Message}"); }
         }
@@ -405,6 +416,7 @@ namespace Bums
         /// <summary>Drive the walk animation from the agent's speed.</summary>
         public static void Animate(Body body)
         {
+            try { foreach (var r in body.HiddenHair) if (r != null && r.enabled) r.enabled = false; } catch { }
             try
             {
                 float speed = body.Agent != null ? body.Agent.velocity.magnitude : 0f;

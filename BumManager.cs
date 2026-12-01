@@ -30,6 +30,8 @@ namespace Bums
         public bool SendAwayAfterTalk;      // sent to another part of town: walk off when the talk ends
         public bool Leaving;                // unhired and their time's up: walking away to disappear
         public float LeaveDeadline;
+        public bool KnockedOut;             // lost a turf fight: lying out cold, then gone
+        public float KnockedOutUntil;
 
         public bool Alive => Body?.Root != null;
         public Vector3 Position => Body.Root.transform.position;
@@ -59,6 +61,7 @@ namespace Bums
             foreach (var a in Actors) Despawn(a, false);
             BumAvatar.ClearCache();
             Actors.Clear();
+            Fights.Reset();
             float now = Time.unscaledTime;
             _nextSpawnCheck = now + 60f;                 // give the world a minute to settle
             _nextSim = now + Mod.Settings.SimIntervalSeconds;
@@ -112,6 +115,15 @@ namespace Bums
             {
                 var a = Actors[i];
                 if (!a.Alive) { Actors.RemoveAt(i); continue; }
+                if (a.KnockedOut)
+                {
+                    // Out cold for a while, then gone once you look away (or after another 30 s regardless).
+                    if (now > a.KnockedOutUntil && (!OnScreen(a.Position) || now > a.KnockedOutUntil + 30f
+                        || (a.Position - player).sqrMagnitude > 60f * 60f))
+                    { Despawn(a, false); Actors.RemoveAt(i); }
+                    continue;
+                }
+                if (Fights.IsFighting(a)) { BumAvatar.Animate(a.Body); continue; }
                 if (a.Hired == null && !a.Talking && ShouldVanish(a, player, now))
                 {
                     Despawn(a, false);
@@ -120,6 +132,9 @@ namespace Bums
                 }
                 Tick(a, player, now);
             }
+
+            // Only one bum per part of town: rivals fight it out.
+            Fights.Update(player, now);
 
             // Off-screen work for hired bums that aren't shown.
             if (now >= _nextSim)

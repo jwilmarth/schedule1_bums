@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Il2CppScheduleOne.DevUtilities;
+using UnityEngine;
+
+namespace Bums
+{
+    /// <summary>
+    /// Turf: only one bum works each part of town. If two hired bums share a region they fight until one is left
+    /// conscious; the loser is knocked out and quits (their unpaid share is paid out first). Near you the fight
+    /// plays out (they meet, scuffle, one drops); away from you it's settled at once and you get a notification.
+    /// </summary>
+    public static class Fights
+    {
+        class Fight
+        {
+            public BumActor A, B;
+            public float StartedAt, BrawlUntil = -1f, NextBob;
+        }
+
+        static Fight _fight; // one at a time; the rest wait their turn
+        static float _nextCheck;
+        static readonly System.Random Rng = new();
+
+        const float MeetTimeout = 25f, BrawlSeconds = 6f, KnockedOutSeconds = 25f;
+
+        public static bool IsFighting(BumActor a) => _fight != null && (_fight.A == a || _fight.B == a);
+
+        public static void Reset() => _fight = null;
+
+        /// <summary>Another hired bum already works this region (for the talk window's warning).</summary>
+        public static HiredBum Rival(string region, HiredBum except) =>
+            region == null || Store.Data == null ? null : Store.Data.Hired.FirstOrDefault(h => h != except && h.Region == region);
+
+        public static void Update(Vector3 player, float now)
+        {
+            if (Store.Data == null) return;
+            if (_fight != null) { RunFight(now); return; }
+            if (now < _nextCheck) return;
+            _nextCheck = now + 2f;
+
+            foreach (var group in Store.Data.Hired.Where(h => h.Region != null).GroupBy(h => h.Region))
+            {
+                var list = group.ToList(); // in hiring order: the first is the incumbent
+                if (list.Count < 2) continue;
+                HiredBum a = list[0], b = list[1];
+                var actA = BumManager.Actors.FirstOrDefault(x => x.Hired == a && x.Alive);
+                var actB = BumManager.Actors.FirstOrDefault(x => x.Hired == b && x.Alive);
+                if (actA != null && actB != null)
+                {
+                    if (actA.Talking || actB.Talking || actA.SendAwayAfterTalk || actB.SendAwayAfterTalk) continue; // after the chat
+                    _fight = new Fight { A = actA, B = actB, StartedAt = now };
+                    Mod.Trace($"{a.Name} and {b.Name} are fighting over {Regions.Name(group.Key)}");
+                    return;
+                }
+                // At least one is away from you: settled out of sight.
+                var loser = PickLoser(a, b);
+                KnockOut(loser, loser == a ? b : a, BumManager.Actors.FirstOrDefault(x => x.Hired == loser && x.Alive), now);
+                return;
+            }
+        }
+
+        // The incumbent knows the turf: 60% to keep it.
+        static HiredBum PickLoser(HiredBum incumbent, HiredBum newcomer) => Rng.NextDouble() < 0.6 ? newcomer : incumbent;
+
+        static void RunFight(float now)
+        {
+            var f = _fight;
+            if (!f.A.Alive || !f.B.Alive || f.A.Hired == null || f.B.Hired == null || f.A.Hired.Region != f.B.Hired.Region)
+            {
+                End(f); return;
+            }
+            Vector3 pa = f.A.Position, pb = f.B.Position;
+            float d = Vector3.Distance(pa, pb);
+
+            if (f.BrawlUntil < 0f)
+            {
+                // Walk at each other.
+                if (d < 1.3f || now - f.StartedAt > MeetTimeout) { f.BrawlUntil = now + BrawlSeconds; Stop(f.A); Stop(f.B); }
+                else { Approach(f.A, pb); Approach(f.B, pa); }
+                return;
+            }
+
+            // Scuffle: face each other, bob and shove.
+            Face(f.A, pb); Face(f.B, pa);
+            if (now >= f.NextBob)
+            {
+                f.NextBob = now + 0.25f + (float)Rng.NextDouble() * 0.3f;
+                f.A.Body.Crouch = Rng.NextDouble() < 0.5; f.B.Body.Crouch = Rng.NextDouble() < 0.5;
+                var lunger = Rng.NextDouble() < 0.5 ? f.A : f.B;
+                var other = lunger == f.A ? f.B : f.A;
+                var dir = other.Position - lunger.Position; dir.y = 0;
+                if (dir.sqrMagnitude > 0.36f) lunger.Body.Root.transform.position += dir.normalized * 0.12f; // keep ~0.6 m apart
+            }
+            if (now < f.BrawlUntil) return;
+
+            var loser = PickLoser(f.A.Hired, f.B.Hired);
+            var loserActor = loser == f.A.Hired ? f.A : f.B;
+            var winner = loser == f.A.Hired ? f.B.Hired : f.A.Hired;
+            End(f);
+            KnockOut(loser, winner, loserActor, now);
+        }
+
+        static void End(Fight f)
+        {
+            foreach (var a in new[] { f.A, f.B })
+            {
+                if (a?.Body == null) continue;
+                a.Body.Crouch = false;
+                a.NextDecisionAt = 0;
+                try { if (a.Body.Agent != null && a.Body.Agent.isOnNavMesh) a.Body.Agent.isStopped = false; } catch { }
+            }
+            _fight = null;
+        }
+
+        static void Approach(BumActor a, Vector3 to)
+        {
+            try
+            {
+                var ag = a.Body.Agent;
+                if (ag == null || !ag.isOnNavMesh) return;
+                ag.isStopped = false;
+                ag.speed = Mathf.Clamp(Mod.Settings.WorkSpeed, 0.2f, 3f);
+                ag.SetDestination(to);
+            }
+            catch { }
+        }
+
+        static void Stop(BumActor a)
+        {
+            try { var ag = a.Body.Agent; if (ag != null && ag.isOnNavMesh) { ag.isStopped = true; ag.ResetPath(); } } catch { }
+        }
+
+        static void Face(BumActor a, Vector3 p)
+        {
+            var look = p - a.Position; look.y = 0;
+            if (look.sqrMagnitude > 0.001f)
+                a.Body.Root.transform.rotation = Quaternion.Slerp(a.Body.Root.transform.rotation, Quaternion.LookRotation(look), 0.25f);
+        }
+
+        /// <summary>The loser quits: pay what's owed, drop them from your crew, and leave them out cold for a bit.</summary>
+        static void KnockOut(HiredBum loser, HiredBum winner, BumActor actor, float now)
+        {
+            BumManager.PayOut(true);
+            Store.Data.Hired.Remove(loser);
+            Store.MarkDirty();
+            string where = Regions.Name(loser.Region);
+            Mod.Log.Msg($"{winner.Name} knocked out {loser.Name} in {where}; {loser.Name} quit");
+            Notify("Bum turf war", $"{winner.Name} knocked out {loser.Name} in {where}. One bum per part of town.");
+
+            if (actor == null) return;
+            actor.Hired = null;
+            actor.KnockedOut = true;
+            actor.KnockedOutUntil = now + KnockedOutSeconds;
+            try
+            {
+                var body = actor.Body;
+                body.Crouch = false;
+                if (body.Agent != null) body.Agent.enabled = false; // the agent would stand them back up
+                // Fall flat on their back, pivoting at the feet (the root is at the feet).
+                var t = body.Root.transform;
+                t.rotation = Quaternion.AngleAxis(-90f, t.right) * t.rotation;
+                t.position += Vector3.up * 0.12f; // back on the ground, not in it
+                foreach (var an in body.AllAnimators) if (an != null) an.speed = 0f; // limp
+            }
+            catch (Exception e) { Mod.Log.Warning($"Knock-out pose failed: {e.Message}"); }
+        }
+
+        public static void Notify(string title, string text)
+        {
+            try
+            {
+                var nm = Singleton<Il2CppScheduleOne.UI.NotificationsManager>.Instance;
+                if (nm != null) { nm.SendNotification(title, text, null, 6f, true); return; }
+            }
+            catch (Exception e) { Mod.Log.Warning($"Notification failed: {e.Message}"); }
+        }
+    }
+}
