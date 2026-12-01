@@ -87,7 +87,16 @@ namespace Bums
                 var pos = new Vector3(hb.X, hb.Y, hb.Z);
                 if (hb.Region == null) { hb.Region = Regions.At(pos)?.ToString(); if (hb.Region != null) Store.MarkDirty(); }
                 if (actor == null && (pos - player).sqrMagnitude < s.ShowDistance * s.ShowDistance)
+                {
+                    // Saved somewhere underground (wandered into the sewer before manholes were blocked): bring them up.
+                    if (pos.y < player.y - 4f)
+                    {
+                        var zone = Regions.Parse(hb.Region);
+                        var up = zone != null ? Regions.PointIn(zone.Value) : BumAvatar.RandomPoint(player, 20f, 40f);
+                        if (up != null) { Mod.Log.Msg($"{hb.Name} was below ground; moving them back up"); pos = up.Value; hb.X = pos.x; hb.Y = pos.y; hb.Z = pos.z; Store.MarkDirty(); }
+                    }
                     Spawn(hb.Name, hb.Seed, hb.SourceNpc, pos, hb);
+                }
                 else if (actor != null && actor.Alive && (actor.Position - player).sqrMagnitude > (s.ShowDistance + 30f) * (s.ShowDistance + 30f))
                 {
                     Despawn(actor, true);
@@ -233,6 +242,16 @@ namespace Bums
             var agent = a.Body.Agent;
             BumAvatar.Animate(a.Body);
             if (agent == null || !agent.isOnNavMesh) return;
+
+            // Reached a manhole (an off-mesh link down to the sewer): don't go down; pick something else to do.
+            if (agent.isOnOffMeshLink)
+            {
+                if (a.Target != null) MarkUnreachable(a.Target, now);
+                a.Target = null;
+                agent.ResetPath();
+                a.NextDecisionAt = 0;
+                Mod.Trace($"bum {a.Name} turned away from a manhole");
+            }
 
             if (a.Talking)
             {

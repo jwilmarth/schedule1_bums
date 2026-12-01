@@ -65,7 +65,7 @@ namespace Bums
                     {
                         var loc = locs[UnityEngine.Random.Range(0, locs.Length)];
                         if (loc == null) continue;
-                        if (NavMesh.SamplePosition(loc.transform.position, out var hit, 10f, NavMesh.AllAreas)) return hit.position;
+                        if (NavMesh.SamplePosition(loc.transform.position, out var hit, 10f, NavMesh.AllAreas) && hit.position.y > loc.transform.position.y - 2.5f) return hit.position;
                     }
                 }
             }

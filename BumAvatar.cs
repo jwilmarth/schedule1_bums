@@ -372,6 +372,8 @@ namespace Bums
                 agent.acceleration = 5f;
                 agent.stoppingDistance = 0.8f;
                 agent.autoBraking = true;
+                // Manholes are off-mesh links down into the sewer; NPCs take them on purpose, bums never should.
+                agent.autoTraverseOffMeshLink = false;
                 if (NavMesh.SamplePosition(position, out var hit, 10f, NavMesh.AllAreas)) agent.Warp(hit.position);
                 body.Agent = agent;
             }
@@ -385,7 +387,8 @@ namespace Bums
             {
                 var dir = UnityEngine.Random.insideUnitCircle.normalized * UnityEngine.Random.Range(minRadius, radius);
                 var p = around + new Vector3(dir.x, 0, dir.y);
-                if (NavMesh.SamplePosition(p, out var hit, 6f, NavMesh.AllAreas)) return hit.position;
+                // (not a spot far below: under the street is the sewer)
+                if (NavMesh.SamplePosition(p, out var hit, 6f, NavMesh.AllAreas) && hit.position.y > p.y - 2.5f) return hit.position;
             }
             return null;
         }
