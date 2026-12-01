@@ -179,7 +179,10 @@ namespace Bums
                 if (ag == null || !ag.isOnNavMesh) return;
                 ag.isStopped = false;
                 ag.speed = Mathf.Clamp(Mod.Settings.WorkSpeed, 0.2f, 3f);
-                BumAvatar.Go(ag, to); // (no route without a ladder: they stay put and the fight times out)
+                // Re-route twice a second, not every frame (replacing the path each frame kept them from moving).
+                if (Time.unscaledTime < a.NextRouteAt && ag.hasPath) return;
+                a.NextRouteAt = Time.unscaledTime + 0.5f;
+                if (BumAvatar.WalkableTo(ag, to, _path)) ag.SetDestination(to); // (no route without a ladder: they stay put and the fight times out)
             }
             catch { }
         }
@@ -280,7 +283,7 @@ namespace Bums
                 var body = actor.Body;
                 var head = body.Animator != null ? body.Animator.GetBoneTransform(HumanBodyBones.Head) : null;
                 float up = head != null ? head.position.y - body.Root.transform.position.y : 99f;
-                if (up > -0.3f && (up < 0.8f || since < 1.5f))
+                if (up > -0.3f && (up < 1.2f || since < 1.5f)) // a standing head is ~1.6 m; a slumped ragdoll can rest ~0.9 m
                 {
                     if (actor.KoCheckAt < 0) Mod.Log.Msg($"{actor.Name} is down (head {up:0.00} m up)");
                     return;

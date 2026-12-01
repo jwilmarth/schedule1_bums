@@ -393,7 +393,8 @@ namespace Bums
             for (int i = 1; i < c.Length; i++)
             {
                 var d = c[i] - c[i - 1];
-                if (Mathf.Abs(d.y) > 1.2f && new Vector2(d.x, d.z).magnitude < 3f) return false;
+                // near-vertical climbs only (ladders, manholes); stairs and ramps are far shallower
+                if (Mathf.Abs(d.y) > 1.2f && new Vector2(d.x, d.z).magnitude < 0.6f * Mathf.Abs(d.y)) return false;
             }
             return true;
         }

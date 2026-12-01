@@ -33,6 +33,7 @@ namespace Bums
         public bool KnockedOut;             // lost a turf fight: lying out cold, then gone
         public float KnockedOutUntil;
         public float NextHeightCheck;       // roof check
+        public float NextRouteAt;           // fights: when to re-route towards the other bum
         public float KoCheckAt = -1f;       // when to check the ragdoll actually dropped them
 
         public bool Alive => Body?.Root != null;
