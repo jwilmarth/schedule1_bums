@@ -109,7 +109,8 @@ namespace Bums
                         var up = zone != null ? Regions.PointIn(zone.Value) : BumAvatar.RandomPoint(player, 20f, 40f);
                         if (up != null) { Mod.Log.Msg($"{hb.Name} was below ground; moving them back up"); pos = up.Value; hb.X = pos.x; hb.Y = pos.y; hb.Z = pos.z; Store.MarkDirty(); }
                     }
-                    Spawn(hb.Name, hb.Seed, hb.SourceNpc, pos, hb);
+                    var shown = Spawn(hb.Name, hb.Seed, hb.SourceNpc, pos, hb);
+                    if (shown != null && hb.IsOutCold()) Fights.LayOut(shown); // still sleeping off a fight
                 }
                 else if (actor != null && actor.Alive && (actor.Position - player).sqrMagnitude > (s.ShowDistance + 30f) * (s.ShowDistance + 30f))
                 {
@@ -142,10 +143,18 @@ namespace Bums
                 if (a.KnockedOut)
                 {
                     if (a.KoCheckAt > 0 && now >= a.KoCheckAt) Fights.CheckFallen(a);
-                    // Lies where they fell, asleep, until you leave the area (or 10 minutes pass).
+                    // Lies where they fell, asleep. Gone when you leave the area; a hired bum whose time is up gets back
+                    // up out of sight (removed here, then shown again standing by the hired-bum loop above).
                     float far = s.ShowDistance + 30f;
-                    if ((a.Position - player).sqrMagnitude > far * far || now > a.KnockedOutUntil + 600f)
-                    { Despawn(a, false); Actors.RemoveAt(i); }
+                    bool away = (a.Position - player).sqrMagnitude > far * far;
+                    bool awake = a.Hired != null && !a.Hired.IsOutCold() && !OnScreen(a.Position + Vector3.up * 0.3f);
+                    bool stale = a.Hired == null && now > a.KnockedOutUntil + 600f;
+                    if (away || awake || stale)
+                    {
+                        if (awake) Mod.Trace($"bum {a.Name} came round");
+                        Despawn(a, a.Hired != null);
+                        Actors.RemoveAt(i);
+                    }
                     continue;
                 }
                 if (Fights.IsFighting(a)) { BumAvatar.Animate(a.Body); continue; }
@@ -447,6 +456,7 @@ namespace Bums
             foreach (var hb in Store.Data.Hired)
             {
                 if (Actors.Any(a => a.Hired == hb)) continue; // shown bums work for real
+                if (hb.IsOutCold()) continue;                  // sleeping off a turf fight
                 var zone = Regions.Parse(hb.Region);
                 var mine = away.Where(x => zone == null || x.r == zone).ToList();
                 int n = Rng.Next(0, Mod.Settings.SimMaxItemsPerInterval + 1);

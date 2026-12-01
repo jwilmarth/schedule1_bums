@@ -247,7 +247,8 @@ namespace Bums
                         GUILayout.Label(h.Name, O(GUILayout.Width(170)));
                         GUILayout.Label(Regions.Name(h.Region), O(GUILayout.Width(140)));
                         GUILayout.Label(h.ItemsCollected.ToString(), O(GUILayout.Width(80)));
-                        GUILayout.Label(near ? "near you" : "", O(GUILayout.Width(90)));
+                        string status = (h.IsOutCold() ? "Zzz " : "") + (near ? "near you" : "");
+                        GUILayout.Label(status, O(GUILayout.Width(90)));
                         GUILayout.EndHorizontal();
                     }
                 }

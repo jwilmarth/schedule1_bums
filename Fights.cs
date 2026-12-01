@@ -50,6 +50,7 @@ namespace Bums
                     for (int j = i + 1; j < list.Count; j++)
                     {
                         HiredBum a = list[i], b = list[j];
+                        if (a.IsOutCold() || b.IsOutCold()) continue;
                         if (_cooldown.TryGetValue((a, b), out var until) && now < until) continue;
                         var actA = BumManager.Actors.FirstOrDefault(x => x.Hired == a && x.Alive);
                         var actB = BumManager.Actors.FirstOrDefault(x => x.Hired == b && x.Alive);
@@ -192,15 +193,14 @@ namespace Bums
         /// <summary>The loser quits: pay what's owed, drop them from your crew, and leave them out cold for a bit.</summary>
         static void KnockOut(HiredBum loser, HiredBum winner, BumActor actor, float now, BumActor winnerActor = null)
         {
-            BumManager.PayOut(true);
-            Store.Data.Hired.Remove(loser);
+            // Out cold for a while (no work, no fights), then back on the job. Still on your crew.
+            loser.OutColdUntil = DateTime.UtcNow.AddMinutes(Mathf.Max(0.5f, Mod.Settings.KnockedOutMinutes)).Ticks;
             Store.MarkDirty();
             string where = Regions.Name(loser.Region);
-            Mod.Log.Msg($"{winner.Name} knocked out {loser.Name} in {where}; {loser.Name} quit");
-            Notify("Bum turf war", $"{winner.Name} knocked out {loser.Name} in {where}. One bum per part of town.");
+            Mod.Log.Msg($"{winner.Name} knocked out {loser.Name} in {where}");
+            Notify("Bum turf war", $"{winner.Name} knocked out {loser.Name} in {where}. {loser.Name} will be out cold for a few minutes.");
 
             if (actor == null) return;
-            actor.Hired = null;
             actor.KnockedOut = true;
             actor.KnockedOutUntil = now;
             var body = actor.Body;
@@ -278,6 +278,25 @@ namespace Bums
                 foreach (var an in body.AllAnimators) if (an != null) { an.enabled = true; an.speed = 0f; }
             }
             catch (Exception e) { Mod.Log.Warning($"Knock-out check failed: {e.Message}"); }
+        }
+
+        /// <summary>A bum who's still out cold when you arrive: already lying down, asleep.</summary>
+        public static void LayOut(BumActor actor)
+        {
+            actor.KnockedOut = true;
+            actor.KnockedOutUntil = Time.unscaledTime;
+            actor.KoCheckAt = -1f;
+            try
+            {
+                var body = actor.Body;
+                if (body.Agent != null) body.Agent.enabled = false;
+                var t = body.Root.transform;
+                t.rotation = Quaternion.AngleAxis(-90f, t.right) * t.rotation;
+                t.position += Vector3.up * 0.12f;
+                foreach (var an in body.AllAnimators) if (an != null) an.speed = 0f;
+            }
+            catch (Exception e) { Mod.Log.Warning($"Could not lay out {actor.Name}: {e.Message}"); }
+            Sleep(actor);
         }
 
         /// <summary>The "Zzz" a knocked-out townsperson gets: borrowed from a real NPC's unconscious behaviour.</summary>
