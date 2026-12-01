@@ -41,10 +41,11 @@ namespace Bums
             });
             Step("Bums", BumManager.Update);
             Step("Bum talk", BumUI.Update);
+            Step("Bum Tracker", TrackerApp.Update);
             Step("Bum save", Store.Tick);
         }
 
-        public override void OnGUI() => Step("Bum UI", BumUI.OnGUI);
+        public override void OnGUI() { Step("Bum UI", BumUI.OnGUI); Step("Bum Tracker UI", TrackerApp.OnGUI); }
 
         // No write on quit: bum state is only written when the game saves, so it never gets ahead of the world.
 

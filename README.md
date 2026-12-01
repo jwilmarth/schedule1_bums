@@ -15,6 +15,8 @@ and a trash grabber** and they'll pick up litter around their part of town, spli
   "Bum recycling" transaction every few minutes.
 - **Talking to a hired bum** shows what they've collected and earned you, and lets you **send them to another part of
   town** (any region you've unlocked) or **let them go**.
+- **Bum Tracker app:** a phone app listing your hired bums, the part of town each is working in, how much
+  they've collected, and which are near you.
 - **Saving:** hired bums are saved per save in `UserData\Bums\Saves\`, written only when the game saves, so reloading
   without saving puts the bums and the world back together.
 
@@ -59,5 +61,5 @@ The build copies `Bums.dll` into the game's `Mods` folder (moving a locked old c
 ## Files
 
 `Mod.cs` (entry point), `Store.cs` (settings and per-save data), `BumManager.cs` (spawning, behaviour, simulation,
-money), `BumAvatar.cs` (bodies, outfits, walking, animation), `BumUI.cs` (talk prompt and window), `Regions.cs` (map
+money), `BumAvatar.cs` (bodies, outfits, walking, animation), `BumUI.cs` (talk prompt and window), `TrackerApp.cs` (Bum Tracker phone app), `Regions.cs` (map
 regions).
