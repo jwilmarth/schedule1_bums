@@ -90,6 +90,7 @@ namespace Bums
                 f.A.Body.Crouch = Rng.NextDouble() < 0.5; f.B.Body.Crouch = Rng.NextDouble() < 0.5;
                 var lunger = Rng.NextDouble() < 0.5 ? f.A : f.B;
                 var other = lunger == f.A ? f.B : f.A;
+                Swing(lunger.Body.Animator, other.Body.Animator);
                 var dir = other.Position - lunger.Position; dir.y = 0;
                 if (dir.sqrMagnitude > 0.36f) lunger.Body.Root.transform.position += dir.normalized * 0.12f; // keep ~0.6 m apart
             }
@@ -112,6 +113,33 @@ namespace Bums
                 try { if (a.Body.Agent != null && a.Body.Agent.isOnNavMesh) a.Body.Agent.isStopped = false; } catch { }
             }
             _fight = null;
+        }
+
+        // The avatar animator is the same one NPCs use when they fight you, so it has punch (and flinch) triggers.
+        // Their exact names aren't known ahead of time: take them from the animator's own parameter list.
+        static string[] _punch, _flinch;
+        static void Swing(Animator attacker, Animator target)
+        {
+            try
+            {
+                if (attacker == null) return;
+                if (_punch == null)
+                {
+                    var punch = new List<string>(); var flinch = new List<string>();
+                    foreach (var p in attacker.parameters)
+                    {
+                        if (p.type != AnimatorControllerParameterType.Trigger) continue;
+                        string n = p.name.ToLowerInvariant();
+                        if (n.Contains("punch") || n.Contains("attack") || n.Contains("swing") || n.Contains("melee")) punch.Add(p.name);
+                        else if (n.Contains("flinch") || n.Contains("hit") || n.Contains("stagger")) flinch.Add(p.name);
+                    }
+                    _punch = punch.ToArray(); _flinch = flinch.ToArray();
+                    Mod.Log.Msg($"Bum fight animations: punch [{string.Join(", ", _punch)}], flinch [{string.Join(", ", _flinch)}]");
+                }
+                if (_punch.Length > 0) attacker.SetTrigger(_punch[Rng.Next(_punch.Length)]);
+                if (target != null && _flinch.Length > 0 && Rng.NextDouble() < 0.6) target.SetTrigger(_flinch[Rng.Next(_flinch.Length)]);
+            }
+            catch (Exception e) { Mod.Log.Warning($"Bum punch failed: {e.Message}"); _punch = new string[0]; _flinch = new string[0]; }
         }
 
         static void Approach(BumActor a, Vector3 to)

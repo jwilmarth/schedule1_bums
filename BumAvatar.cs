@@ -44,6 +44,7 @@ namespace Bums
             public Animator[] AllAnimators = new Animator[0];
             public float DiagnoseAt;    // time for the follow-up animation diagnosis
             public Renderer[] HiddenHair = new Renderer[0]; // hair under a hat, kept hidden every frame
+            public bool HatOn; public float NextHairScan;     // hair can load in after dressing: re-scan now and then
         }
 
         /// <summary>Pick a townsperson to base a new bum on (any NPC with an avatar).</summary>
@@ -329,14 +330,8 @@ namespace Bums
                 else body.Appearance.RefreshHairBlocked();
                 // SetHairVisible alone didn't stick (the avatar re-shows renderers when its visibility updates), so
                 // keep the hair's renderers switched off from Animate every frame.
-                if (wearingHat)
-                {
-                    var hidden = new List<Renderer>();
-                    foreach (var h in body.Root.GetComponentsInChildren<HairAvatarObject>(true))
-                        if (h != null) foreach (var r in h.GetComponentsInChildren<Renderer>(true)) if (r != null) hidden.Add(r);
-                    body.HiddenHair = hidden.ToArray();
-                    Mod.Log.Msg($"Bum: hat on, hiding {hidden.Count} hair renderer(s)");
-                }
+                body.HatOn = wearingHat;
+                if (wearingHat) ScanHair(body, true);
             }
             catch (Exception e) { Mod.Log.Warning($"Bum outfit failed: {e.Message}"); }
         }
@@ -409,13 +404,65 @@ namespace Bums
             catch (Exception e) { Mod.Log.Warning($"Bum animation check failed: {e.Message}"); }
         }
 
+        /// <summary>Log every visible piece on a bum (to find stray hair) and the animator's parameters (once).</summary>
+        static bool _paramsLogged;
+        static void DumpLook(Body body)
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder("Bum look: ");
+                foreach (var r in body.Root.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null) continue;
+                    string mesh = r.TryCast<SkinnedMeshRenderer>()?.sharedMesh?.name ?? r.GetComponent<MeshFilter>()?.sharedMesh?.name ?? "-";
+                    if (mesh.StartsWith("Body_")) continue;
+                    var ao = r.GetComponentInParent<AvatarObject>(true);
+                    string kind = ao == null ? "no AvatarObject" : $"{ao.GetIl2CppType().Name} '{ao.Id}' {ao.PrimaryType}";
+                    string mat = r.sharedMaterial != null ? r.sharedMaterial.name : "-";
+                    sb.Append($"\n   {Path(r.transform, body.Root.transform)} mesh={mesh} mat={mat} on={r.enabled && r.gameObject.activeInHierarchy} ({kind})");
+                }
+                Mod.Log.Msg(sb.ToString());
+                if (!_paramsLogged && body.Animator != null)
+                {
+                    _paramsLogged = true;
+                    var ps = new System.Text.StringBuilder("Bum animator parameters: ");
+                    foreach (var p in body.Animator.parameters) ps.Append($"{p.name}({p.type}) ");
+                    ps.Append("| layers: ");
+                    for (int l = 0; l < body.Animator.layerCount; l++) ps.Append($"{body.Animator.GetLayerName(l)}({body.Animator.GetLayerWeight(l):0.##}) ");
+                    Mod.Log.Msg(ps.ToString());
+                }
+            }
+            catch (Exception e) { Mod.Log.Warning($"Bum look dump failed: {e.Message}"); }
+        }
+
+        static string Path(Transform t, Transform root)
+        {
+            var parts = new List<string>();
+            for (var c = t; c != null && c != root && parts.Count < 4; c = c.parent) parts.Insert(0, c.name);
+            return string.Join("/", parts);
+        }
+
         static float SafeFloat(Animator an, string p) { try { return an.GetFloat(p); } catch { return float.NaN; } }
 
         static bool _loggedAnim;
 
         /// <summary>Drive the walk animation from the agent's speed.</summary>
+        static void ScanHair(Body body, bool log)
+        {
+            var hidden = new List<Renderer>();
+            foreach (var h in body.Root.GetComponentsInChildren<HairAvatarObject>(true))
+                if (h != null) foreach (var r in h.GetComponentsInChildren<Renderer>(true)) if (r != null) hidden.Add(r);
+            if (log || hidden.Count != body.HiddenHair.Length) Mod.Log.Msg($"Bum: hat on, hiding {hidden.Count} hair renderer(s)");
+            body.HiddenHair = hidden.ToArray();
+        }
+
         public static void Animate(Body body)
         {
+            if (body.HatOn && Time.unscaledTime >= body.NextHairScan)
+            {
+                body.NextHairScan = Time.unscaledTime + 1f;
+                try { ScanHair(body, false); } catch { }
+            }
             try { foreach (var r in body.HiddenHair) if (r != null && r.enabled) r.enabled = false; } catch { }
             try
             {
@@ -462,6 +509,7 @@ namespace Bums
                 {
                     body.DiagnoseAt = 0;
                     Diagnose(body, body.Root, $"3 s later, moving at {speed:0.00} m/s, mod set Direction {body.Direction:0.000}");
+                    DumpLook(body);
                 }
                 body.Animator.SetFloat("Strafe", 0f);
                 body.Animator.SetBool("isGrounded", true);
