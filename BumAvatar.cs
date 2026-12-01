@@ -382,6 +382,31 @@ namespace Bums
 
         /// <summary>A random reachable point within `radius` of `around` (or null).</summary>
         /// <summary>
+        /// A complete walking route that doesn't use a ladder or manhole. Those are off-mesh links, which bums don't
+        /// take; a route through one left them standing at the link forever. On the route they show up as a sharp
+        /// height jump between two corners close together.
+        /// </summary>
+        public static bool WalkableTo(NavMeshAgent agent, Vector3 to, NavMeshPath path)
+        {
+            if (agent == null || !agent.isOnNavMesh || !agent.CalculatePath(to, path) || path.status != NavMeshPathStatus.PathComplete) return false;
+            var c = path.corners;
+            for (int i = 1; i < c.Length; i++)
+            {
+                var d = c[i] - c[i - 1];
+                if (Mathf.Abs(d.y) > 1.2f && new Vector2(d.x, d.z).magnitude < 3f) return false;
+            }
+            return true;
+        }
+
+        static readonly NavMeshPath _goPath = new();
+        /// <summary>Walk there if it can be reached without ladders or manholes.</summary>
+        public static bool Go(NavMeshAgent agent, Vector3 to)
+        {
+            try { return WalkableTo(agent, to, _goPath) && agent.SetPath(_goPath); }
+            catch { return false; }
+        }
+
+        /// <summary>
         /// On a roof or other raised spot (reached by a ladder, which the walkable map treats as a link)? True when
         /// most of the walkable ground around it is a storey or more below.
         /// </summary>

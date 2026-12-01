@@ -193,11 +193,18 @@ namespace Bums
 
         static Il2CppReferenceArray<GUILayoutOption> O(params GUILayoutOption[] o) => new(o);
 
+        static string _toastTitle, _toastText; static float _toastUntil;
+        /// <summary>A short message at the top of the screen for 7 seconds.</summary>
+        public static void Toast(string title, string text) { _toastTitle = title; _toastText = text; _toastUntil = Time.unscaledTime + 7f; }
+
         public static void OnGUI()
         {
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             float sw = Screen.width / scale, sh = Screen.height / scale;
+
+            if (_toastText != null && Time.unscaledTime < _toastUntil)
+                GUI.Box(new Rect(sw / 2 - 260, 60, 520, 56), $"{_toastTitle}\n{_toastText}");
 
             if (_talking == null)
             {

@@ -201,7 +201,7 @@ namespace Bums
                 var away = a.Position - player; away.y = 0;
                 if (away.sqrMagnitude < 0.01f) away = Vector3.forward;
                 var goal = BumAvatar.RandomPoint(a.Position + away.normalized * 35f, 0f, 8f);
-                try { if (goal != null && a.Body.Agent != null && a.Body.Agent.isOnNavMesh) a.Body.Agent.SetDestination(goal.Value); } catch { }
+                try { if (goal != null && a.Body.Agent != null && a.Body.Agent.isOnNavMesh) BumAvatar.Go(a.Body.Agent, goal.Value); } catch { }
                 Mod.Trace($"bum {a.Name} is wandering off");
                 return false;
             }
@@ -283,6 +283,7 @@ namespace Bums
             {
                 if (a.Target != null) MarkUnreachable(a.Target, now);
                 a.Target = null;
+                try { agent.Warp(agent.currentOffMeshLinkData.startPos); } catch { } // step off the link, or they stay stuck on it
                 agent.ResetPath();
                 a.NextDecisionAt = 0;
                 Mod.Trace($"bum {a.Name} turned away from a manhole");
@@ -321,7 +322,7 @@ namespace Bums
                     if (a.Target != null)
                     {
                         a.TargetPoint = spot;
-                        agent.SetDestination(spot);
+                        BumAvatar.Go(agent, spot);
                         a.ProgressPos = a.Position; a.ProgressAt = now;
                     }
                     else
@@ -330,7 +331,7 @@ namespace Bums
                         // (Only pushing the next decision back here left them standing still forever, because the
                         // wander step below also waits for it.)
                         var roam = RandomPointInZone(a, 8f, 25f);
-                        if (roam != null) agent.SetDestination(roam.Value);
+                        if (roam != null) BumAvatar.Go(agent, roam.Value);
                         a.NextDecisionAt = now + UnityEngine.Random.Range(4f, 8f);
                     }
                 }
@@ -361,7 +362,7 @@ namespace Bums
             {
                 a.NextDecisionAt = now + UnityEngine.Random.Range(3f, 9f);
                 var p = RandomPointInZone(a, 4f, 16f);
-                if (p != null) agent.SetDestination(p.Value);
+                if (p != null) BumAvatar.Go(agent, p.Value);
             }
         }
 
@@ -420,7 +421,7 @@ namespace Bums
                     var p = t.transform.position;
                     if (zone != null && Regions.At(p) != zone) continue;
                     if (!UnityEngine.AI.NavMesh.SamplePosition(p, out var hit, 1.2f, UnityEngine.AI.NavMesh.AllAreas)) { MarkUnreachable(t, now); continue; }
-                    if (agent.CalculatePath(hit.position, _path) && _path.status == UnityEngine.AI.NavMeshPathStatus.PathComplete)
+                    if (BumAvatar.WalkableTo(agent, hit.position, _path))
                     {
                         spot = hit.position;
                         return t;

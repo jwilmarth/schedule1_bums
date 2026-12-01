@@ -58,6 +58,11 @@ namespace Bums
                         {
                             if (Vector3.Distance(actA.Position, actB.Position) > st.NoticeDistance) continue;
                             if (actA.Talking || actB.Talking || actA.SendAwayAfterTalk || actB.SendAwayAfterTalk) continue; // after the chat
+                            if (!BumAvatar.WalkableTo(actA.Body.Agent, actB.Position, _path))
+                            {
+                                _cooldown[(a, b)] = now + 60f; // e.g. one up a ladder: they can see each other but not get there
+                                continue;
+                            }
                             _fight = new Fight { A = actA, B = actB, StartedAt = now };
                             foreach (var x in new[] { actA, actB }) { x.Body.Crouch = false; x.PickupDoneAt = -1f; x.Target = null; } // stop mid-pickup
                             Mod.Trace($"{a.Name} spotted {b.Name} on their patch in {Regions.Name(group.Key)}: fight!");
@@ -73,6 +78,7 @@ namespace Bums
         }
 
         const float CheckSeconds = 2f;
+        static readonly UnityEngine.AI.NavMeshPath _path = new();
         static readonly Dictionary<(HiredBum, HiredBum), float> _cooldown = new(); // pairs that couldn't reach each other
 
         // The incumbent knows the turf: 60% to keep it.
@@ -173,7 +179,7 @@ namespace Bums
                 if (ag == null || !ag.isOnNavMesh) return;
                 ag.isStopped = false;
                 ag.speed = Mathf.Clamp(Mod.Settings.WorkSpeed, 0.2f, 3f);
-                ag.SetDestination(to);
+                BumAvatar.Go(ag, to); // (no route without a ladder: they stay put and the fight times out)
             }
             catch { }
         }
@@ -336,10 +342,14 @@ namespace Bums
 
         public static void Notify(string title, string text)
         {
+            // The game's notification didn't show up in testing (no error either), so always show our own message
+            // on screen as well.
+            BumUI.Toast(title, text);
             try
             {
                 var nm = Singleton<Il2CppScheduleOne.UI.NotificationsManager>.Instance;
-                if (nm != null) { nm.SendNotification(title, text, null, 6f, true); return; }
+                if (nm != null) nm.SendNotification(title, text, null, 6f, true);
+                else Mod.Log.Msg("Game notifications not available; showed the mod's own message");
             }
             catch (Exception e) { Mod.Log.Warning($"Notification failed: {e.Message}"); }
         }
