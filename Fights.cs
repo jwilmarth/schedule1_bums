@@ -215,7 +215,16 @@ namespace Bums
                     var dir = winner != null && winnerActor != null && winnerActor.Alive ? actor.Position - winnerActor.Position : -body.Root.transform.forward;
                     dir.y = 0;
                     dir = (dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.back) * 6f;
+                    // Bum copies have their colliders off and rigidbodies set not to collide (so they don't bump into
+                    // things while walking). The ragdoll uses those same bone colliders: switch them back on, or the
+                    // body drops straight through the ground.
+                    foreach (var c in body.Visual.GetComponentsInChildren<Collider>(true))
+                        if (c != null && !c.isTrigger && c.attachedRigidbody != null) c.enabled = true;
+                    foreach (var rb in body.Visual.GetComponentsInChildren<Rigidbody>(true))
+                        if (rb != null) rb.detectCollisions = true;
                     body.Avatar.EnableRagdollAndApplyForce(chest, dir);
+                    foreach (var rb in body.Visual.GetComponentsInChildren<Rigidbody>(true))
+                        if (rb != null) rb.detectCollisions = true; // in case enabling reset it
                     ragdolled = body.Avatar.Ragdolled;
                     // The bum's animators would keep holding them upright over the ragdoll: switch them off.
                     if (ragdolled) foreach (var an in body.AllAnimators) if (an != null) an.enabled = false;
@@ -235,7 +244,7 @@ namespace Bums
                 }
                 catch { }
             }
-            actor.KoCheckAt = ragdolled ? now + 1.5f : -1f;
+            actor.KoCheckAt = ragdolled ? now + 0.3f : -1f;
             Mod.Log.Msg($"{loser.Name} is out cold ({(ragdolled ? "ragdoll" : "fallback pose")})");
             Sleep(actor);
         }
@@ -245,14 +254,23 @@ namespace Bums
         /// </summary>
         public static void CheckFallen(BumActor actor)
         {
-            actor.KoCheckAt = -1f;
+            // Watched for 4 s after the knock-out: sinking is caught at once, still standing after 1.5 s.
+            float since = Time.unscaledTime - actor.KnockedOutUntil;
+            actor.KoCheckAt = since < 4f ? Time.unscaledTime + 0.3f : -1f;
             try
             {
                 var body = actor.Body;
                 var head = body.Animator != null ? body.Animator.GetBoneTransform(HumanBodyBones.Head) : null;
                 float up = head != null ? head.position.y - body.Root.transform.position.y : 99f;
-                if (up < 0.8f) { Mod.Log.Msg($"{actor.Name} is down (head {up:0.00} m up)"); return; }
-                Mod.Log.Msg($"{actor.Name}'s ragdoll didn't drop them (head {up:0.00} m up); laying them down instead");
+                if (up > -0.3f && (up < 0.8f || since < 1.5f))
+                {
+                    if (actor.KoCheckAt < 0) Mod.Log.Msg($"{actor.Name} is down (head {up:0.00} m up)");
+                    return;
+                }
+                actor.KoCheckAt = -1f;
+                Mod.Log.Msg(up <= -0.3f
+                    ? $"{actor.Name}'s ragdoll sank into the ground (head {up:0.00} m); laying them down instead"
+                    : $"{actor.Name}'s ragdoll didn't drop them (head {up:0.00} m up); laying them down instead");
                 try { body.Avatar?.DisableRagdoll(); } catch { }
                 var t = body.Root.transform;
                 t.rotation = Quaternion.AngleAxis(-90f, t.right) * t.rotation;
