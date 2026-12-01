@@ -59,6 +59,41 @@ namespace Bums
             bool f7 = (GetAsyncKeyState(0x76) & 0x8000) != 0;
             if (f7 && !_f7Down && GameHasFocus()) { Mod.Trace("F7 pressed"); BumManager.SpawnWandererNow(); }
             _f7Down = f7;
+
+            bool f6 = (GetAsyncKeyState(0x75) & 0x8000) != 0;
+            if (f6 && !_f6Down && GameHasFocus()) { Mod.Trace("F6 pressed"); DiagnoseNearest(); }
+            _f6Down = f6;
+        }
+
+        static bool _f6Down;
+
+        /// <summary>F6: log everything on the nearest bum, plus anything shown just above their head (stray icons).</summary>
+        static void DiagnoseNearest()
+        {
+            try
+            {
+                var cam = PlayerSingleton<PlayerCamera>.Instance;
+                if (cam == null) return;
+                var me = cam.transform.position;
+                var a = BumManager.Actors.Where(x => x.Alive).OrderBy(x => (x.Position - me).sqrMagnitude).FirstOrDefault();
+                if (a == null) { Mod.Log.Msg("F6: no bums around"); return; }
+                Mod.Log.Msg($"F6: nearest bum {a.Name} ({(a.Hired != null ? "hired" : "wanderer")}{(a.KnockedOut ? ", knocked out" : "")})");
+                BumAvatar.DumpLook(a.Body);
+                var head = a.Position + Vector3.up * 2f;
+                var sb = new System.Text.StringBuilder("F6: other things shown within 1.5 m of their head: ");
+                foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                {
+                    if (r == null || !r.enabled || (r.bounds.center - head).sqrMagnitude > 1.5f * 1.5f) continue;
+                    if (r.transform.IsChildOf(a.Body.Root.transform)) continue;
+                    var path = r.name; for (var t = r.transform.parent; t != null && path.Length < 160; t = t.parent) path = t.name + "/" + path;
+                    sb.Append($"\n   {path} ({r.GetIl2CppType().Name}, mat={(r.sharedMaterial != null ? r.sharedMaterial.name : "-")})");
+                }
+                foreach (var c in UnityEngine.Object.FindObjectsOfType<Canvas>())
+                    if (c != null && c.isActiveAndEnabled && c.renderMode == RenderMode.WorldSpace && (c.transform.position - head).sqrMagnitude < 2.5f * 2.5f)
+                        sb.Append($"\n   canvas {c.name} under {(c.transform.parent != null ? c.transform.parent.name : "-")}");
+                Mod.Log.Msg(sb.ToString());
+            }
+            catch (System.Exception e) { Mod.Log.Warning($"F6 diagnosis failed: {e.Message}"); }
         }
 
         static bool NoOtherUI()

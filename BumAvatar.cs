@@ -424,7 +424,7 @@ namespace Bums
 
         /// <summary>Log every visible piece on a bum (to find stray hair) and the animator's parameters (once).</summary>
         static bool _paramsLogged;
-        static void DumpLook(Body body)
+        public static void DumpLook(Body body)
         {
             try
             {

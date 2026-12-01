@@ -223,8 +223,20 @@ namespace Bums
                     foreach (var rb in body.Visual.GetComponentsInChildren<Rigidbody>(true))
                         if (rb != null) rb.detectCollisions = true;
                     body.Avatar.EnableRagdollAndApplyForce(chest, dir);
+                    // Make every ragdoll part solid and on the Default layer (the avatar's own layer may be set not to
+                    // collide with the ground: ragdolls kept sinking ~2.5 m even with colliders on).
+                    int rbs = 0, cols = 0, kin = 0;
+                    var layers = new HashSet<string>();
                     foreach (var rb in body.Visual.GetComponentsInChildren<Rigidbody>(true))
-                        if (rb != null) rb.detectCollisions = true; // in case enabling reset it
+                    {
+                        if (rb == null) continue;
+                        rbs++; if (rb.isKinematic) kin++;
+                        layers.Add(LayerMask.LayerToName(rb.gameObject.layer));
+                        rb.detectCollisions = true;
+                        rb.gameObject.layer = 0;
+                        foreach (var c in rb.GetComponents<Collider>()) if (c != null) { c.enabled = true; c.isTrigger = false; cols++; }
+                    }
+                    Mod.Log.Msg($"Ragdoll: {rbs} bodies ({kin} kinematic), {cols} colliders, layers were [{string.Join(", ", layers)}]");
                     ragdolled = body.Avatar.Ragdolled;
                     // The bum's animators would keep holding them upright over the ragdoll: switch them off.
                     if (ragdolled) foreach (var an in body.AllAnimators) if (an != null) an.enabled = false;

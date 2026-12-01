@@ -44,7 +44,7 @@ and a trash grabber** and they'll pick up litter around their part of town, spli
 | `NoticeDistance` | 15 | Bums sharing a part of town fight when this close (m) |
 | `OffscreenFightChance` | 0.02 | Chance per minute that a pair sharing a part of town meets away from you |
 
-**F7** spawns a wandering bum next to you (for testing).
+**F7** spawns a wandering bum next to you (for testing). **F6** writes everything on the nearest bum (and anything shown just above their head) to the log.
 
 ## Building
 
