@@ -44,6 +44,8 @@ namespace Bums
             public Animator[] AllAnimators = new Animator[0];
             public float DiagnoseAt;    // time for the follow-up animation diagnosis
             public Renderer[] HiddenHair = new Renderer[0]; // hair under a hat, kept hidden every frame
+            public Transform Visual;    // the avatar copy under the root
+            public float NextGroundCheck;
             public bool HatOn; public float NextHairScan;     // hair can load in after dressing: re-scan now and then
         }
 
@@ -116,6 +118,11 @@ namespace Bums
             var localPos = Quaternion.Inverse(npcRoot.rotation) * (avatarT.position - npcRoot.position);
             var localRot = Quaternion.Inverse(npcRoot.rotation) * avatarT.rotation;
             var localScale = avatarT.localScale;
+            // A standing townsperson's avatar sits right at their feet. One who is sitting (bench, car seat) has it
+            // shifted (seen: 0.9 m aside, 0.37 m down), and copying that put a bum knee deep in the ground. Bums stand.
+            if (localPos.sqrMagnitude > 0.0001f) Mod.Log.Msg($"Source NPC's avatar was offset {localPos} (sitting?); standing the bum up");
+            localPos = Vector3.zero;
+            if (Quaternion.Angle(localRot, Quaternion.identity) > 5f) localRot = Quaternion.identity;
 
             var root = new GameObject("Bum_" + seed);
             UnityEngine.Object.DontDestroyOnLoad(root);
@@ -131,6 +138,7 @@ namespace Bums
             var body = new Body
             {
                 Root = root,
+                Visual = copy.transform,
                 Appearance = copy.GetComponentInChildren<AvatarAppearance>(true),
                 Animation = copy.GetComponentInChildren<AvatarAnimation>(true),
                 Animator = copy.GetComponentInChildren<Animator>(true),
@@ -458,8 +466,29 @@ namespace Bums
             body.HiddenHair = hidden.ToArray();
         }
 
+        /// <summary>
+        /// The walkable surface the agent follows can sit a little under the visible ground (slopes, kerbs); lift the
+        /// avatar onto the real ground so feet don't sink in. Checked twice a second.
+        /// </summary>
+        static void KeepOnGround(Body body)
+        {
+            if (body.Visual == null || Time.unscaledTime < body.NextGroundCheck) return;
+            body.NextGroundCheck = Time.unscaledTime + 0.5f;
+            var root = body.Root.transform.position;
+            float best = float.NegativeInfinity;
+            foreach (var hit in Physics.RaycastAll(root + Vector3.up * 1f, Vector3.down, 2f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider == null || hit.collider.attachedRigidbody != null) continue; // people, cars, props
+                if (hit.point.y > best) best = hit.point.y;
+            }
+            float lift = float.IsNegativeInfinity(best) ? 0f : Mathf.Clamp(best - root.y, 0f, 0.5f);
+            var lp = body.Visual.localPosition;
+            if (Mathf.Abs(lp.y - lift) > 0.01f) body.Visual.localPosition = new Vector3(lp.x, Mathf.Lerp(lp.y, lift, 0.5f), lp.z);
+        }
+
         public static void Animate(Body body)
         {
+            try { KeepOnGround(body); } catch { }
             if (body.HatOn && Time.unscaledTime >= body.NextHairScan)
             {
                 body.NextHairScan = Time.unscaledTime + 1f;
