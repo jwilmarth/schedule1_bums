@@ -99,8 +99,9 @@ namespace Bums
             var loser = PickLoser(f.A.Hired, f.B.Hired);
             var loserActor = loser == f.A.Hired ? f.A : f.B;
             var winner = loser == f.A.Hired ? f.B.Hired : f.A.Hired;
+            var winnerActor = loser == f.A.Hired ? f.B : f.A;
             End(f);
-            KnockOut(loser, winner, loserActor, now);
+            KnockOut(loser, winner, loserActor, now, winnerActor);
         }
 
         static void End(Fight f)
@@ -168,7 +169,7 @@ namespace Bums
         }
 
         /// <summary>The loser quits: pay what's owed, drop them from your crew, and leave them out cold for a bit.</summary>
-        static void KnockOut(HiredBum loser, HiredBum winner, BumActor actor, float now)
+        static void KnockOut(HiredBum loser, HiredBum winner, BumActor actor, float now, BumActor winnerActor = null)
         {
             BumManager.PayOut(true);
             Store.Data.Hired.Remove(loser);
@@ -180,19 +181,61 @@ namespace Bums
             if (actor == null) return;
             actor.Hired = null;
             actor.KnockedOut = true;
-            actor.KnockedOutUntil = now + KnockedOutSeconds;
+            actor.KnockedOutUntil = now;
+            var body = actor.Body;
+            try { body.Crouch = false; if (body.Agent != null) body.Agent.enabled = false; } catch { } // the agent would stand them up
+            // Drop like any knocked-out townsperson: the avatar's own ragdoll, pushed away from the winner.
+            bool ragdolled = false;
             try
             {
-                var body = actor.Body;
-                body.Crouch = false;
-                if (body.Agent != null) body.Agent.enabled = false; // the agent would stand them back up
-                // Fall flat on their back, pivoting at the feet (the root is at the feet).
-                var t = body.Root.transform;
-                t.rotation = Quaternion.AngleAxis(-90f, t.right) * t.rotation;
-                t.position += Vector3.up * 0.12f; // back on the ground, not in it
-                foreach (var an in body.AllAnimators) if (an != null) an.speed = 0f; // limp
+                if (body.Avatar != null)
+                {
+                    var chest = actor.Position + Vector3.up * 1.2f;
+                    var dir = winner != null && winnerActor != null && winnerActor.Alive ? actor.Position - winnerActor.Position : -body.Root.transform.forward;
+                    dir.y = 0;
+                    dir = (dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.back) * 6f;
+                    body.Avatar.EnableRagdollAndApplyForce(chest, dir);
+                    ragdolled = body.Avatar.Ragdolled;
+                }
             }
-            catch (Exception e) { Mod.Log.Warning($"Knock-out pose failed: {e.Message}"); }
+            catch (Exception e) { Mod.Log.Warning($"Bum ragdoll failed: {e.Message}"); }
+            if (!ragdolled)
+            {
+                // Fallback: fall flat on their back, pivoting at the feet (the root is at the feet).
+                try
+                {
+                    var t = body.Root.transform;
+                    t.rotation = Quaternion.AngleAxis(-90f, t.right) * t.rotation;
+                    t.position += Vector3.up * 0.12f;
+                    foreach (var an in body.AllAnimators) if (an != null) an.speed = 0f;
+                }
+                catch { }
+            }
+            Mod.Log.Msg($"{loser.Name} is out cold ({(ragdolled ? "ragdoll" : "fallback pose")})");
+            Sleep(actor);
+        }
+
+        /// <summary>The "Zzz" a knocked-out townsperson gets: borrowed from a real NPC's unconscious behaviour.</summary>
+        static void Sleep(BumActor actor)
+        {
+            try
+            {
+                ParticleSystem template = null;
+                foreach (var npc in BumAvatar.CachedNpcs)
+                {
+                    try { template = npc?.Behaviour?.UnconsciousBehaviour?.Particles; } catch { }
+                    if (template != null) break;
+                }
+                if (template == null) { Mod.Log.Msg("No sleeping effect found to copy"); return; }
+                var head = actor.Body.Animator != null ? actor.Body.Animator.GetBoneTransform(HumanBodyBones.Head) : null;
+                var parent = head != null ? head : actor.Body.Root.transform;
+                var fx = UnityEngine.Object.Instantiate(template.gameObject, parent);
+                foreach (var mb in fx.GetComponentsInChildren<MonoBehaviour>(true)) if (mb != null) UnityEngine.Object.Destroy(mb);
+                fx.transform.localPosition = Vector3.zero;
+                fx.SetActive(true);
+                foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true)) ps.Play();
+            }
+            catch (Exception e) { Mod.Log.Warning($"Bum sleeping effect failed: {e.Message}"); }
         }
 
         public static void Notify(string title, string text)

@@ -117,9 +117,9 @@ namespace Bums
                 if (!a.Alive) { Actors.RemoveAt(i); continue; }
                 if (a.KnockedOut)
                 {
-                    // Out cold for a while, then gone once you look away (or after another 30 s regardless).
-                    if (now > a.KnockedOutUntil && (!OnScreen(a.Position) || now > a.KnockedOutUntil + 30f
-                        || (a.Position - player).sqrMagnitude > 60f * 60f))
+                    // Lies where they fell, asleep, until you leave the area (or 10 minutes pass).
+                    float far = s.ShowDistance + 30f;
+                    if ((a.Position - player).sqrMagnitude > far * far || now > a.KnockedOutUntil + 600f)
                     { Despawn(a, false); Actors.RemoveAt(i); }
                     continue;
                 }

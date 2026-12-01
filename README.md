@@ -13,7 +13,8 @@ and a trash grabber** and they'll pick up litter around their part of town, spli
   - Away from you, they're simulated: every minute each one removes a few real pieces of trash from their region.
 - **Turf:** only one bum works each part of town. Hire a second bum in the same region (or send one where another
   already works) and they fight until one is out cold. The incumbent wins 60% of the time; the loser quits (their
-  unpaid share is paid out first). Near you, you see the fight; away from you, you get a phone notification.
+  unpaid share is paid out first). Near you, you see the fight: the loser drops in a ragdoll and sleeps it off where
+  they fell until you leave the area. Away from you, you get a phone notification.
 - **Money:** each piece earns its in-game recycling value. Your share (50% by default) is paid into your bank as a
   "Bum recycling" transaction every few minutes.
 - **Talking to a hired bum** shows what they've collected and earned you, and lets you **send them to another part of
