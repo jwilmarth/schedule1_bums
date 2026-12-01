@@ -345,14 +345,12 @@ namespace Bums
 
         public static void Notify(string title, string text)
         {
-            // The game's notification didn't show up in testing (no error either), so always show our own message
-            // on screen as well.
-            BumUI.Toast(title, text);
+            // The game's phone-style notification. Our own on-screen message only if the game's isn't available.
             try
             {
                 var nm = Singleton<Il2CppScheduleOne.UI.NotificationsManager>.Instance;
                 if (nm != null) nm.SendNotification(title, text, null, 6f, true);
-                else Mod.Log.Msg("Game notifications not available; showed the mod's own message");
+                else { BumUI.Toast(title, text); Mod.Log.Msg("Game notifications not available; showed the mod's own message"); }
             }
             catch (Exception e) { Mod.Log.Warning($"Notification failed: {e.Message}"); }
         }
