@@ -194,11 +194,11 @@ namespace Bums
         static void KnockOut(HiredBum loser, HiredBum winner, BumActor actor, float now, BumActor winnerActor = null)
         {
             // Out cold for a while (no work, no fights), then back on the job. Still on your crew.
-            loser.OutColdUntil = DateTime.UtcNow.AddMinutes(Mathf.Max(0.5f, Mod.Settings.KnockedOutMinutes)).Ticks;
+            loser.OutColdUntil = GameClock.NextMorning(); // like any knocked-out townsperson: out until morning
             Store.MarkDirty();
             string where = Regions.Name(loser.Region);
             Mod.Log.Msg($"{winner.Name} knocked out {loser.Name} in {where}");
-            Notify("Bum turf war", $"{winner.Name} knocked out {loser.Name} in {where}. {loser.Name} will be out cold for a few minutes.");
+            Notify("Bum turf war", $"{winner.Name} knocked out {loser.Name} in {where}. {loser.Name} is out cold until morning.");
 
             if (actor == null) return;
             actor.KnockedOut = true;

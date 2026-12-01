@@ -14,8 +14,9 @@ and a trash grabber** and they'll pick up litter around their part of town, spli
 - **Turf:** bums don't like sharing. Two hired bums in the same part of town fight when they run into each other:
   near you, when one comes within `NoticeDistance` (15 m) of the other they walk up and trade blows; away from you,
   they cross paths now and then (`OffscreenFightChance`, 2% a minute per pair). So several bums in one area can pay,
-  but it's a gamble. The incumbent wins 60% of the time; the loser drops in a ragdoll and is out cold for
-  `KnockedOutMinutes` (5): no work, no fights, "Zzz" in the Bum Tracker. Then they get up and carry on. Away from
+  but it's a gamble. The incumbent wins 60% of the time; the loser drops in a ragdoll and is out cold until
+  the next morning (7:00), like any knocked-out townsperson: no work, no fights, "Zzz" in the Bum Tracker. Then they
+  get up and carry on. Away from
   you, you get a phone notification.
 - **Money:** each piece earns its in-game recycling value. Your share (50% by default) is paid into your bank as a
   "Bum recycling" transaction every few minutes.
@@ -41,7 +42,6 @@ and a trash grabber** and they'll pick up litter around their part of town, spli
 | `ShowDistance` | 70 | Hired bums appear and work on screen within this many metres |
 | `WanderSpeed` / `WorkSpeed` | 1.5 / 1.85 | Walking pace (m/s) unhired / hired |
 | `NoticeDistance` | 15 | Bums sharing a part of town fight when this close (m) |
-| `KnockedOutMinutes` | 5 | How long a turf-fight loser is out cold |
 | `OffscreenFightChance` | 0.02 | Chance per minute that a pair sharing a part of town meets away from you |
 
 **F7** spawns a wandering bum next to you (for testing).
@@ -71,4 +71,4 @@ The build copies `Bums.dll` into the game's `Mods` folder (moving a locked old c
 
 `Mod.cs` (entry point), `Store.cs` (settings and per-save data), `BumManager.cs` (spawning, behaviour, simulation,
 money), `BumAvatar.cs` (bodies, outfits, walking, animation), `BumUI.cs` (talk prompt and window), `Fights.cs` (turf fights), `TrackerApp.cs` (Bum Tracker phone app), `Regions.cs` (map
-regions).
+regions), `GameClock.cs` (in-game time).

@@ -31,7 +31,6 @@ namespace Bums
         public float WanderSpeed { get; set; } = 1.5f;
         /// <summary>Walking pace once hired: brisker, they've got work to do.</summary>
         public float WorkSpeed { get; set; } = 1.85f;
-        public float KnockedOutMinutes { get; set; } = 5f;     // how long a turf-fight loser is out cold
         public float NoticeDistance { get; set; } = 15f;       // bums sharing a patch fight when this close (near you)
         public float OffscreenFightChance { get; set; } = 0.02f; // per minute, per pair sharing a patch, away from you
 
@@ -72,9 +71,9 @@ namespace Bums
         public float PlayerEarned { get; set; }     // total paid (or owed) to the player
         public float Pending { get; set; }          // player's share not yet paid out
         public string HiredOn { get; set; }
-        public long OutColdUntil { get; set; }      // knocked out in a turf fight until this time (UTC ticks); 0 = awake
+        public long OutColdUntil { get; set; }      // knocked out until this game minute (GameClock.Now); 0 = awake
 
-        public bool IsOutCold() => OutColdUntil > DateTime.UtcNow.Ticks;
+        public bool IsOutCold() { if (OutColdUntil <= 0 || OutColdUntil > 1_000_000_000L) return false; // (huge = an old real-time value) long now = GameClock.Now(); return now < 0 || now < OutColdUntil; }
     }
 
     public class SaveData
