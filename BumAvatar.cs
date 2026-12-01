@@ -172,7 +172,14 @@ namespace Bums
             Diagnose(body, copy, "at spawn");
             body.DiagnoseAt = Time.unscaledTime + 3f;
 
+            // Everything the townsperson had attached (hair, hats, belts, vests...) is replaced by the bum's own look.
+            // The game strips its AvatarObject tags from attached pieces, so those can't be relied on to find them:
+            // note what's attached before dressing and remove exactly that afterwards.
+            var copied = Attached(copy);
             Dress(body, source, seed);
+            int gone = 0;
+            foreach (var go in copied) if (go != null && !IsFacialHair(go.name)) { UnityEngine.Object.DestroyImmediate(go); gone++; }
+            Mod.Log.Msg($"Bum: removed {gone} piece(s) the townsperson had on");
             try { body.Animator?.Rebind(); } catch { } // hierarchy changed (copied clothes removed, new ones added)
             AddAgent(body, source, position);
             return body;
@@ -456,12 +463,43 @@ namespace Bums
         static bool _loggedAnim;
 
         /// <summary>Drive the walk animation from the agent's speed.</summary>
+        /// <summary>Pieces attached to the avatar: the children of its "...Attachment" containers.</summary>
+        static List<GameObject> Attached(GameObject avatar)
+        {
+            var list = new List<GameObject>();
+            foreach (var t in avatar.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null || !t.name.Contains("Attachment") || t.name.StartsWith("mixamorig")) continue;
+                for (int i = 0; i < t.childCount; i++) list.Add(t.GetChild(i).gameObject);
+            }
+            return list;
+        }
+
+        static bool IsFacialHair(string n) => n.Contains("Beard") || n.Contains("Moustache") || n.Contains("Mustache") || n.Contains("Goatee") || n.Contains("Stubble");
+
+        // Never on a bum, however they got it.
+        static readonly string[] Banned = { "police", "vest", "tactical", "badge", "holster" };
+        static bool IsBanned(string n) { n = n.ToLowerInvariant(); foreach (var b in Banned) if (n.Contains(b)) return true; return false; }
+
+        /// <summary>Remove banned gear (police belt, vests...) wherever it shows up. Runs with the hair scan.</summary>
+        static void RemoveBanned(Body body)
+        {
+            foreach (var go in Attached(body.Visual != null ? body.Visual.gameObject : body.Root))
+                if (go != null && IsBanned(go.name)) { Mod.Log.Msg($"Bum: removed banned '{go.name}'"); UnityEngine.Object.DestroyImmediate(go); }
+        }
+
         static void ScanHair(Body body, bool log)
         {
             var hidden = new List<Renderer>();
-            // (GetComponentsInChildren<HairAvatarObject> finds nothing through IL2CPP: look for AvatarObjects and cast.)
-            foreach (var o in body.Root.GetComponentsInChildren<AvatarObject>(true))
-                if (o != null && o.TryCast<HairAvatarObject>() is HairAvatarObject h) foreach (var r in h.GetComponentsInChildren<Renderer>(true)) if (r != null) hidden.Add(r);
+            // Hair pieces lose their HairAvatarObject tag once attached; their material gives them away ("... hair").
+            foreach (var r in body.Root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || r.sharedMaterial == null) continue;
+                if (!r.sharedMaterial.name.ToLowerInvariant().Contains("hair")) continue;
+                bool facial = false;
+                for (var c = r.transform; c != null && !facial; c = c.parent) facial = IsFacialHair(c.name);
+                if (!facial) hidden.Add(r);
+            }
             if (log || hidden.Count != body.HiddenHair.Length) Mod.Log.Msg($"Bum: hat on, hiding {hidden.Count} hair renderer(s)");
             body.HiddenHair = hidden.ToArray();
         }
@@ -489,10 +527,11 @@ namespace Bums
         public static void Animate(Body body)
         {
             try { KeepOnGround(body); } catch { }
-            if (body.HatOn && Time.unscaledTime >= body.NextHairScan)
+            if (Time.unscaledTime >= body.NextHairScan)
             {
                 body.NextHairScan = Time.unscaledTime + 1f;
-                try { ScanHair(body, false); } catch { }
+                try { RemoveBanned(body); } catch { }
+                if (body.HatOn) try { ScanHair(body, false); } catch { }
             }
             try { foreach (var r in body.HiddenHair) if (r != null && r.enabled) r.enabled = false; } catch { }
             try
