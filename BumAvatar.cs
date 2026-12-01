@@ -302,7 +302,8 @@ namespace Bums
                 };
                 if (rng.NextDouble() < 0.6) items.Add(("fingerlessgloves", C()));
                 double hat = rng.NextDouble();
-                if (hat < 0.5) items.Add(("beanie", C())); else if (hat < 0.65) items.Add(("cap", C()));
+                bool wearingHat = hat < 0.65;
+                if (hat < 0.5) items.Add(("beanie", C())); else if (wearingHat) items.Add(("cap", C()));
 
                 var list = new Il2CppSystem.Collections.Generic.List<SerializedAvatarObject>();
                 foreach (var (id, c) in items)
@@ -311,6 +312,11 @@ namespace Bums
                     list.Add(new SerializedAvatarObject(id, colors));
                 }
                 body.Appearance.ApplyOutfit(list);
+                // Hair under a hat: the hairstyle was swapped after the copy's own hair/hat state was set, and some
+                // hats don't hide hair, so long styles poked through. Hide hair under a bum's hat; otherwise let the
+                // game re-check which worn items hide hair.
+                if (wearingHat) body.Appearance.SetHairVisible(false);
+                else body.Appearance.RefreshHairBlocked();
             }
             catch (Exception e) { Mod.Log.Warning($"Bum outfit failed: {e.Message}"); }
         }
