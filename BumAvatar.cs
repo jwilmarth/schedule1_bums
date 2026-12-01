@@ -381,6 +381,22 @@ namespace Bums
         }
 
         /// <summary>A random reachable point within `radius` of `around` (or null).</summary>
+        /// <summary>
+        /// On a roof or other raised spot (reached by a ladder, which the walkable map treats as a link)? True when
+        /// most of the walkable ground around it is a storey or more below.
+        /// </summary>
+        public static bool IsUpHigh(Vector3 p)
+        {
+            int below = 0;
+            for (int k = 0; k < 8; k++)
+            {
+                float ang = k * Mathf.PI / 4f;
+                var q = p + new Vector3(Mathf.Cos(ang) * 8f, -4.5f, Mathf.Sin(ang) * 8f);
+                if (NavMesh.SamplePosition(q, out var hit, 2f, NavMesh.AllAreas) && hit.position.y < p.y - 3f) below++;
+            }
+            return below >= 5;
+        }
+
         public static Vector3? RandomPoint(Vector3 around, float minRadius, float radius)
         {
             for (int i = 0; i < 8; i++)
@@ -388,7 +404,7 @@ namespace Bums
                 var dir = UnityEngine.Random.insideUnitCircle.normalized * UnityEngine.Random.Range(minRadius, radius);
                 var p = around + new Vector3(dir.x, 0, dir.y);
                 // (not a spot far below: under the street is the sewer)
-                if (NavMesh.SamplePosition(p, out var hit, 6f, NavMesh.AllAreas) && hit.position.y > p.y - 2.5f) return hit.position;
+                if (NavMesh.SamplePosition(p, out var hit, 6f, NavMesh.AllAreas) && hit.position.y > p.y - 2.5f && !IsUpHigh(hit.position)) return hit.position;
             }
             return null;
         }

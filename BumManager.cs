@@ -32,6 +32,7 @@ namespace Bums
         public float LeaveDeadline;
         public bool KnockedOut;             // lost a turf fight: lying out cold, then gone
         public float KnockedOutUntil;
+        public float NextHeightCheck;       // roof check
         public float KoCheckAt = -1f;       // when to check the ragdoll actually dropped them
 
         public bool Alive => Body?.Root != null;
@@ -102,12 +103,12 @@ namespace Bums
                 if (hb.Region == null) { hb.Region = Regions.At(pos)?.ToString(); if (hb.Region != null) Store.MarkDirty(); }
                 if (actor == null && (pos - player).sqrMagnitude < s.ShowDistance * s.ShowDistance)
                 {
-                    // Saved somewhere underground (wandered into the sewer before manholes were blocked): bring them up.
-                    if (pos.y < player.y - 4f)
+                    // Saved somewhere underground (the sewer) or up on a roof (ladders): bring them back to street level.
+                    if (pos.y < player.y - 4f || BumAvatar.IsUpHigh(pos))
                     {
                         var zone = Regions.Parse(hb.Region);
                         var up = zone != null ? Regions.PointIn(zone.Value) : BumAvatar.RandomPoint(player, 20f, 40f);
-                        if (up != null) { Mod.Log.Msg($"{hb.Name} was below ground; moving them back up"); pos = up.Value; hb.X = pos.x; hb.Y = pos.y; hb.Z = pos.z; Store.MarkDirty(); }
+                        if (up != null) { Mod.Log.Msg($"{hb.Name} was below ground or up on a roof; moving them to street level"); pos = up.Value; hb.X = pos.x; hb.Y = pos.y; hb.Z = pos.z; Store.MarkDirty(); }
                     }
                     var shown = Spawn(hb.Name, hb.Seed, hb.SourceNpc, pos, hb);
                     if (shown != null && hb.IsOutCold()) Fights.LayOut(shown); // still sleeping off a fight
@@ -265,6 +266,17 @@ namespace Bums
             var agent = a.Body.Agent;
             BumAvatar.Animate(a.Body);
             if (agent == null || !agent.isOnNavMesh) return;
+
+            // Up on a roof somehow (a ladder)? Every 10 s check, and when you're not looking put them back on the street.
+            if (now >= a.NextHeightCheck)
+            {
+                a.NextHeightCheck = now + 10f;
+                if (BumAvatar.IsUpHigh(a.Position) && !OnScreen(a.Position + Vector3.up))
+                {
+                    var down = RandomPointInZone(a, 5f, 30f) ?? BumAvatar.RandomPoint(a.Position, 5f, 30f);
+                    if (down != null) { agent.Warp(down.Value); a.Target = null; a.NextDecisionAt = 0; Mod.Trace($"bum {a.Name} brought down from a roof"); }
+                }
+            }
 
             // Reached a manhole (an off-mesh link down to the sewer): don't go down; pick something else to do.
             if (agent.isOnOffMeshLink)
