@@ -286,7 +286,16 @@ namespace Bums
                     naked.SkinColor = Color.Lerp(skin, new Color(grey, grey, grey), 0.15f) * (0.88f + R() * 0.08f);
                     naked.SkinColor = new Color(naked.SkinColor.r, naked.SkinColor.g, naked.SkinColor.b, 1f);
                     SwapFaceAndHair(naked, rng);
+                    // The copy's own hair and face objects came along with Instantiate, but the copy's appearance
+                    // doesn't know about them (that list isn't serialized), so applying the new look adds a second
+                    // hairstyle beside the old one: uncoloured, and not hidden by hats. Remove the old ones after.
+                    var old = new List<GameObject>();
+                    foreach (var o in body.Root.GetComponentsInChildren<AvatarObject>(true))
+                        if (o != null && (o.TryCast<HairAvatarObject>() != null || o.TryCast<FaceAvatarObject>() != null)) old.Add(o.gameObject);
                     body.Appearance.ApplyNakedAppearance(naked);
+                    int removed = 0;
+                    foreach (var go in old) if (go != null) { UnityEngine.Object.DestroyImmediate(go); removed++; }
+                    if (removed > 0) Mod.Log.Msg($"Bum: removed {removed} copied hair/face object(s)");
                 }
             }
             catch (Exception e) { Mod.Log.Warning($"Bum body look failed: {e.Message}"); }
